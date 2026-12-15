@@ -748,6 +748,23 @@ function collectRecord(){
   if(!state.editing){ delete r.id; delete r.version; }
   return r;
 }
+/* 儲存 payload：欄位同時平放與巢狀放在 record/data/input，
+   後端 API 無論讀哪一種格式都拿得到工程、位置與改善前說明；
+   照片 uploads 只放最外層，避免 dataUrl 重複膨脹。 */
+function savePayload(record,uploads){
+  var copy=Object.assign({},record,{
+    projectName:record.project,
+    beforeDescription:record.beforeNotes
+  });
+  return Object.assign({},record,{
+    projectName:record.project,
+    beforeDescription:record.beforeNotes,
+    uploads:uploads,
+    record:copy,
+    data:copy,
+    input:copy
+  });
+}
 function collectUploads(){
   var ups=[];
   state.pending.before.forEach(function(p){
@@ -773,7 +790,7 @@ $("recordForm").addEventListener("submit",function(ev){
   var record=collectRecord();
   var uploads=collectUploads();
   var btn=$("saveBtn"); btn.disabled=true; btn.textContent="儲存文字中…";
-  var payload=Object.assign({},record,{uploads:[]});
+  var payload=savePayload(record,[]);
   api("save",payload,90000).then(function(result){
     var saved=normalizeSaveResult(result,record);
     record.id=saved.id;
@@ -810,7 +827,7 @@ function runBackgroundUpload(){
     });
   }
   prepare.then(function(){
-    var payload=Object.assign({},job.record,{uploads:job.uploads});
+    var payload=savePayload(job.record,job.uploads);
     return api("save",payload,300000);
   }).then(function(){
     state.uploadJob=null;
