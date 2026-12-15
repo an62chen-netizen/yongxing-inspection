@@ -282,7 +282,7 @@ label.flabel{display:block;font-weight:700;margin:0 0 6px}
 "use strict";
 /* 前端版本：每次更新前端時遞增，畫面（登入頁與清單頁）會顯示，
    方便確認瀏覽器載入的是不是最新版（避免快取舊版）。 */
-var APP_VERSION = "前端版本 v8（2026-12-15 16:48）";
+var APP_VERSION = "前端版本 v9（2026-12-15 17:00）";
 document.querySelectorAll(".appVersion").forEach(function(el){
   el.textContent=APP_VERSION;
 });
@@ -1374,6 +1374,15 @@ function wrapText(ctx,text,maxW){
   });
   return lines;
 }
+/* 日期字級比例：橫式維持原字級；直式照片在表格中顯示寬度較窄，
+   改依顯示寬度的 4.5% 計（與 Word 輸出 stampedJpeg 相同比例），
+   使日期佔照片寬度的比例與橫式一致，不會相對過大。
+   例：3:4 直式顯示約 51mm 寬，字級約 2.3mm（橫式 4.2mm）。 */
+var STAMP_FONT_RATIO=0.045;
+function stampFontPx(displayW,displayH,landscapePx){
+  if(displayW>=displayH) return landscapePx;
+  return Math.max(10,Math.round(displayW*STAMP_FONT_RATIO));
+}
 function drawStamp(ctx,x,y,w,h,text,px){
   if(!text) return;
   ctx.save();
@@ -1432,7 +1441,8 @@ function drawReportPage(record,index,images,attachLabel,errors){
       var dx=cellX+(cellW-dw)/2, dy=y+(rowH-dh)/2;
       ctx.drawImage(img,X(dx),X(dy),X(dw),X(dh));
       drawStamp(ctx,X(dx),X(dy),X(dw),X(dh),
-        stampDate(stageDate(record,st)),Math.round(X(4.2)));
+        stampDate(stageDate(record,st)),
+        stampFontPx(X(dw),X(dh),Math.round(X(4.2))));
     }else if(errors && errors[st.key]){
       /* 有照片 meta 但抓圖失敗：印出錯誤原因，不靜默顯示無照片 */
       ctx.save(); ctx.textAlign="center"; ctx.textBaseline="top";
@@ -1571,7 +1581,8 @@ function stampedJpeg(img,stampText){
   c.width=Math.round(img.naturalWidth*scale); c.height=Math.round(img.naturalHeight*scale);
   var ctx=c.getContext("2d");
   ctx.drawImage(img,0,0,c.width,c.height);
-  drawStamp(ctx,0,0,c.width,c.height,stampText,Math.max(22,Math.round(c.width*0.045)));
+  drawStamp(ctx,0,0,c.width,c.height,stampText,
+    Math.max(22,Math.round(c.width*STAMP_FONT_RATIO)));
   var url=c.toDataURL("image/jpeg",0.9);
   var bin=atob(url.split(",")[1]), bytes=new Uint8Array(bin.length);
   for(var i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i);
