@@ -1047,6 +1047,15 @@ function fetchStageImage(record,st){
   }).catch(function(){ return null; });
 }
 var exportKind="pdf";
+/* 附件編號數字改全形（０-９），直書時數字直立不旋轉 */
+function fullWidthDigits(s){
+  return String(s).replace(/[0-9]/g,function(d){
+    return String.fromCharCode(0xFF10+Number(d));
+  });
+}
+function attachLabel(prefix,index){
+  return fullWidthDigits(prefix+(index+1));
+}
 function askExport(kind){
   var rows=selectedRecords();
   if(!rows.length){ toast("請先勾選要輸出的資料",4000); return; }
@@ -1064,8 +1073,8 @@ function askExport(kind){
     var use=$("useAttach").checked;
     $("attachPrefix").disabled=!use;
     $("attachPreview").textContent=use?
-      ("右上角直書紅字顯示："+($("attachPrefix").value||"附件")+"1、"+
-       ($("attachPrefix").value||"附件")+"2…（每次從 1 開始）"):"不顯示附件編號";
+      ("右上角直書紅字顯示："+attachLabel($("attachPrefix").value||"附件",0)+"、"+
+       attachLabel($("attachPrefix").value||"附件",1)+"…（每次從 １ 開始）"):"不顯示附件編號";
   }
   $("useAttach").addEventListener("change",sync);
   $("attachPrefix").addEventListener("input",sync);
@@ -1100,7 +1109,7 @@ function runExport(kind,rows,prefix){
       });
     }
     var canvases=items.map(function(it,i){
-      return drawReportPage(it.record,i,it.images,prefix?(prefix+(i+1)):null);
+      return drawReportPage(it.record,i,it.images,prefix?attachLabel(prefix,i):null);
     });
     if(kind==="preview"){
       state.previewCanvases=canvases;
@@ -1403,7 +1412,7 @@ function makeDocx(items,prefix){
   var body="";
   items.forEach(function(it,index){
     var r=it.record;
-    if(prefix) body+=attachShapeXml(prefix+(index+1));
+    if(prefix) body+=attachShapeXml(attachLabel(prefix,index));
     body+=docxPara(docxRun("改善照片表",{pt:22,bold:true}),"center",60);
     body+=docxPara(docxRun("（改善前、中、後同一角度拍攝）",{pt:13}),"center",120);
     body+=docxPara(docxRun("工程名稱："+(r.project||PROJECT),{pt:13}),"left",120);
