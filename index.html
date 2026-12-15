@@ -183,7 +183,7 @@ label.flabel{display:block;font-weight:700;margin:0 0 6px}
       <div><label class="flabel" for="fKeyword">關鍵字</label>
         <input id="fKeyword" type="search" placeholder="編號、地點、內容、承攬商"></div>
       <div><label class="flabel" for="fStatus">狀態</label>
-        <select id="fStatus"><option value="">全部</option><option>待改善</option><option>改善中</option><option>待複查</option><option>已結案</option></select></div>
+        <select id="fStatus"><option value="" selected>全部</option><option>待改善</option><option>改善中</option><option>待複查</option><option>已結案</option></select></div>
       <div><label class="flabel" for="fBuilding">建築物別</label>
         <select id="fBuilding"><option value="">全部</option></select></div>
       <div><label class="flabel" for="fKind">缺失類別</label>
@@ -321,7 +321,73 @@ function show(view){
     $(v).classList.toggle("hidden", v!==view);});
   window.scrollTo(0,0);
 }
-function perm(k){return !!(state.user && state.user.permissions && state.user.permissions[k]);}
+/* 權限判斷：相容 API 回傳的各種格式（物件／陣列／字串／canCreate 等欄位），
+   管理員一律有全部權限；真正的權限仍由伺服器端把關。 */
+var PERM_ALIASES = {
+  view:["view","canView","read","查看","檢視"],
+  create:["create","canCreate","add","new","新增"],
+  edit:["edit","canEdit","update","modify","修改","編輯"],
+  delete:["delete","canDelete","remove","刪除"],
+  close:["close","canClose","複查結案","結案","複查"],
+  accounts:["accounts","canAccounts","manageAccounts","帳號管理"]
+};
+function permTruthy(v){
+  return v===true||v===1||v==="1"||v==="true"||v==="TRUE"||v==="yes"||v==="Y"||v==="是"||v==="有";
+}
+function permOf(user,k){
+  if(!user) return false;
+  var role=String(user.role||user.title||"");
+  if(role.indexOf("管理員")>=0 || /admin/i.test(role)) return true;
+  var aliases=PERM_ALIASES[k]||[k];
+  var sources=[user.permissions,user.perms,user.permission,user];
+  var sawInfo=false;
+  for(var s=0;s<sources.length;s++){
+    var src=sources[s];
+    if(src==null) continue;
+    if(typeof src==="string"){
+      var str=src.trim();
+      if(!str) continue;
+      sawInfo=true;
+      var parsed=null;
+      try{ parsed=JSON.parse(str); }catch(e){}
+      if(parsed && typeof parsed==="object"){ src=parsed; }
+      else{
+        var parts=str.split(/[,，、\s;；|]+/).filter(Boolean);
+        for(var a=0;a<aliases.length;a++) if(parts.indexOf(aliases[a])>=0) return true;
+        continue;
+      }
+    }
+    if(Array.isArray(src)){
+      if(src.length) sawInfo=true;
+      for(var i=0;i<src.length;i++){
+        var item=src[i];
+        if(typeof item==="string"){
+          if(aliases.indexOf(item.trim())>=0) return true;
+        }else if(item && typeof item==="object"){
+          var name=item.key||item.name||item.permission||item.action||"";
+          if(aliases.indexOf(String(name).trim())>=0 &&
+             (item.allowed===undefined||permTruthy(item.allowed)||item.allowed===true)) return true;
+        }
+      }
+      continue;
+    }
+    if(typeof src==="object"){
+      for(var b=0;b<aliases.length;b++){
+        if(Object.prototype.hasOwnProperty.call(src,aliases[b])){
+          sawInfo=true;
+          if(permTruthy(src[aliases[b]])) return true;
+        }
+      }
+    }
+  }
+  if(sawInfo) return false;
+  /* API 沒回傳任何權限資訊時：唯讀角色不可寫入，其餘先顯示功能，
+     伺服器端仍會依帳號權限拒絕未授權操作。 */
+  if(role.indexOf("唯讀")>=0) return k==="view";
+  if(k==="accounts"||k==="delete") return false;
+  return true;
+}
+function perm(k){return permOf(state.user,k);}
 
 /* ---------- API ---------- */
 function api(action,payload,timeoutMs){
@@ -400,6 +466,9 @@ $("loginForm").addEventListener("submit",function(ev){
       (state.user.role?"（"+state.user.role+"）":"");
     $("accountsBtn").classList.toggle("hidden",!perm("accounts"));
     $("newBtn").classList.toggle("hidden",!perm("create"));
+    /* 每次登入篩選回到預設（狀態：全部），避免瀏覽器還原舊選擇造成清單 0 筆 */
+    $("fKeyword").value=""; $("fStatus").value="";
+    $("fBuilding").value=""; $("fKind").value="";
     show("appView");
     return refreshList();
   }).catch(function(e){ $("loginError").textContent=e.message; })
@@ -570,7 +639,10 @@ function openForm(record){
   $("deleteBtn").classList.toggle("hidden",!(record&&perm("delete")));
   show("formView");
 }
-$("newBtn").addEventListener("click",function(){openForm(null);});
+$("newBtn").addEventListener("click",function(){
+  try{ openForm(null); }
+  catch(e){ toast("開啟新增表單失敗："+e.message,6000); }
+});
 $("backBtn").addEventListener("click",function(){show("appView");});
 $("cancelBtn").addEventListener("click",function(){show("appView");});
 
@@ -827,7 +899,7 @@ function loadAccounts(){
   api("accounts",{},60000).then(function(result){
     state.accounts=asArray(result,"accounts");
     $("accountList").innerHTML=state.accounts.length?state.accounts.map(function(u,i){
-      var ps=Object.keys(PERM_LABELS).filter(function(k){return u.permissions&&u.permissions[k];})
+      var ps=Object.keys(PERM_LABELS).filter(function(k){return permOf(u,k);})
         .map(function(k){return PERM_LABELS[k];}).join("、");
       return '<div class="acct-row" data-acct="'+i+'"><div class="grow"><strong>'+
         esc(u.account)+" "+esc(u.name)+"</strong>（"+esc(u.role)+"）"+
@@ -849,7 +921,7 @@ function fillAccountForm(u){
   $("aActive").value=(u.active===false||u.active==="0")?"0":"1";
   $("aNotes").value=u.notes||"";
   Object.keys(PERM_LABELS).forEach(function(k){
-    $("perm-"+k).checked=!!(u.permissions&&u.permissions[k]);});
+    $("perm-"+k).checked=permOf(u,k);});
   window.scrollTo(0,0);
 }
 function clearAccountForm(){
