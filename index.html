@@ -284,7 +284,7 @@ label.flabel{display:block;font-weight:700;margin:0 0 6px}
 "use strict";
 /* 前端版本：每次更新前端時遞增，畫面（登入頁與清單頁）會顯示，
    方便確認瀏覽器載入的是不是最新版（避免快取舊版）。 */
-var APP_VERSION = "前端版本 v10（2026-12-15）";
+var APP_VERSION = "前端版本 v11（2026-12-15）";
 document.querySelectorAll(".appVersion").forEach(function(el){
   el.textContent=APP_VERSION;
 });
@@ -324,7 +324,10 @@ function rocDate(s){
 /* ---------- 照片日期偵測 ----------
    照片上傳前會經 Canvas 縮圖，EXIF 會被移除，所以必須在加入照片
    當下先讀出照片日期，再用它修正該階段的缺失改善日期並存進紀錄。
-   偵測順序：EXIF 拍攝日期 → 檔名日期 → 檔案日期（lastModified）。 */
+   偵測順序：OCR 辨識照片底部燒錄的日期文字（如「2026年12月15日
+   上午8:59:16」，這類照片通常沒有 EXIF）→ EXIF 拍攝日期 →
+   檔名日期 → 檔案日期（lastModified）。EXIF 拍攝日期可信度高，
+   OCR 只辨識出單一結果且與 EXIF 不同時，以 EXIF 為準。 */
 function validDateStr(y,m,d){
   y=Number(y); m=Number(m); d=Number(d);
   if(!(y>=2000 && y<=2100 && m>=1 && m<=12 && d>=1 && d<=31)) return "";
@@ -883,7 +886,7 @@ function parseTiffDate(v,tiff){
          parseExifDateText(exif.tags[0x9004]) ||
          parseExifDateText(ifd0.tags[0x0132]);
 }
-/* 檢查照片是否已有日期：EXIF／XMP → 檔名 → 檔案日期。
+/* 檢查照片是否已有日期（不含 OCR）：EXIF／XMP → 檔名 → 檔案日期。
    回傳 {date,source} 或 null（照片未含可信日期）。 */
 function detectPhotoDate(file,buf){
   var fromExif=photoDateFromBuffer(buf);
@@ -897,13 +900,172 @@ function detectPhotoDate(file,buf){
   }
   return null;
 }
-var PHOTO_DATE_SOURCE_LABEL={EXIF:"照片 EXIF 日期",檔名:"檔名日期",檔案:"檔案日期"};
+var PHOTO_DATE_SOURCE_LABEL={OCR:"照片底部日期（OCR 辨識）",EXIF:"照片 EXIF 日期",
+  檔名:"檔名日期",檔案:"檔案日期"};
+
+/* ---------- OCR：辨識照片底部燒錄的日期文字 ----------
+   用 Tesseract.js（繁中＋英文）在瀏覽器端辨識，不上傳照片。
+   做法：裁切照片底部 30%，把白色文字轉成黑字白底後辨識；
+   用三種門檻前處理互相驗證，前兩種結果一致就不再跑第三種。
+   元件與語言資料首次使用時才從 CDN 下載，之後由瀏覽器快取；
+   下載或辨識失敗時回退 EXIF／檔名／檔案日期，不擋加入照片。 */
+var OCR_CDN="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
+var ocrScriptPromise=null, ocrWorkerPromise=null, ocrQueue=Promise.resolve();
+function withTimeout(promise,ms,msg){
+  return Promise.race([promise,new Promise(function(resolve,reject){
+    setTimeout(function(){reject(new Error(msg));},ms);
+  })]);
+}
+function loadOcrScript(){
+  if(window.Tesseract) return Promise.resolve();
+  if(ocrScriptPromise) return ocrScriptPromise;
+  ocrScriptPromise=withTimeout(new Promise(function(resolve,reject){
+    var s=document.createElement("script");
+    s.src=OCR_CDN; s.async=true;
+    s.onload=function(){
+      if(window.Tesseract) resolve();
+      else reject(new Error("OCR 元件載入異常"));
+    };
+    s.onerror=function(){reject(new Error("OCR 元件下載失敗，請檢查網路"));};
+    document.head.appendChild(s);
+  }),30000,"OCR 元件下載逾時，請檢查網路");
+  ocrScriptPromise.catch(function(){ocrScriptPromise=null;});
+  return ocrScriptPromise;
+}
+function getOcrWorker(){
+  if(ocrWorkerPromise) return ocrWorkerPromise;
+  ocrWorkerPromise=loadOcrScript().then(function(){
+    return withTimeout(window.Tesseract.createWorker(["chi_tra","eng"],1),
+      60000,"OCR 語言資料下載逾時，請檢查網路");
+  }).then(function(worker){
+    return worker.setParameters({tessedit_pageseg_mode:"6"})
+      .then(function(){return worker;});
+  });
+  ocrWorkerPromise.catch(function(){ocrWorkerPromise=null;});
+  return ocrWorkerPromise;
+}
+/* 從 OCR 文字解析日期。strong=true 表示讀到明確的年月日或
+   分隔符日期格式；weak 則是數字間夾雜誤讀字元、靠後面的時間
+   佐證，採用門檻較嚴（需多種前處理結果一致）。 */
+function parseOcrDate(text){
+  var s=String(text||"")
+    .replace(/[０-９]/g,function(c){return String.fromCharCode(c.charCodeAt(0)-0xFEE0);})
+    .replace(/\s+/g,"")
+    .replace(/[Oo]/g,"0").replace(/[Il|]/g,"1");
+  var m,re,d;
+  re=/(20\d{2})年(\d{1,2})月(\d{1,2})日/g;
+  while((m=re.exec(s))){ d=validDateStr(m[1],m[2],m[3]); if(d) return {date:d,strong:true}; }
+  re=/(?:^|[^\d])(1\d{2})年(\d{1,2})月(\d{1,2})日/g;
+  while((m=re.exec(s))){ d=validDateStr(Number(m[1])+1911,m[2],m[3]); if(d) return {date:d,strong:true}; }
+  re=/(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})/g;
+  while((m=re.exec(s))){ d=validDateStr(m[1],m[2],m[3]); if(d) return {date:d,strong:true}; }
+  re=/(?:^|[^\d])(1\d{2})[-/.](\d{1,2})[-/.](\d{1,2})/g;
+  while((m=re.exec(s))){ d=validDateStr(Number(m[1])+1911,m[2],m[3]); if(d) return {date:d,strong:true}; }
+  re=/(20\d{2})(\d{2})(\d{2})(?=(?:上午|下午|AM|PM)?\d{1,2}[:.]\d{2})/g;
+  while((m=re.exec(s))){ d=validDateStr(m[1],m[2],m[3]); if(d) return {date:d,strong:false}; }
+  re=/(20\d{2})\D{1,3}(\d{1,2})\D{1,3}(\d{1,2})\D{0,3}(?:上午|下午|AM|PM)?(\d{1,2})[:.]\d{2}/g;
+  while((m=re.exec(s))){
+    if(Number(m[4])>23) continue;
+    d=validDateStr(m[1],m[2],m[3]); if(d) return {date:d,strong:false};
+  }
+  return null;
+}
+/* 裁切照片底部 30%，產生三種門檻的黑字白底圖供 OCR 互相驗證。
+   燒錄文字多為白字：三通道都亮（min 高）或整體亮度高才算文字，
+   可去掉砂土、草地等背景紋理。 */
+function ocrVariantDataUrls(img){
+  var W=img.naturalWidth, H=img.naturalHeight;
+  if(!W || !H) throw new Error("照片尺寸異常，無法辨識底部日期");
+  var cropH=Math.max(1,Math.round(H*0.30));
+  var scale=Math.min(2.5,Math.max(0.5,2000/W));
+  var tw=Math.max(1,Math.round(W*scale)), th=Math.max(1,Math.round(cropH*scale));
+  var src=document.createElement("canvas"); src.width=tw; src.height=th;
+  var sctx=src.getContext("2d");
+  sctx.drawImage(img,0,H-cropH,W,cropH,0,0,tw,th);
+  var px=sctx.getImageData(0,0,tw,th).data;
+  var tests=[
+    function(r,g,b){return Math.min(r,g,b)>200;},
+    function(r,g,b){return (r*0.299+g*0.587+b*0.114)>228;},
+    function(r,g,b){return Math.min(r,g,b)>185;}
+  ];
+  var outs=tests.map(function(){
+    var c=document.createElement("canvas"); c.width=tw; c.height=th;
+    return {canvas:c,ctx:c.getContext("2d"),data:null};
+  });
+  outs.forEach(function(o){o.data=o.ctx.createImageData(tw,th);});
+  for(var i=0;i<px.length;i+=4){
+    var r=px[i], g=px[i+1], b=px[i+2];
+    for(var v=0;v<tests.length;v++){
+      var val=tests[v](r,g,b)?0:255, od=outs[v].data.data;
+      od[i]=val; od[i+1]=val; od[i+2]=val; od[i+3]=255;
+    }
+  }
+  return outs.map(function(o){
+    o.ctx.putImageData(o.data,0,0);
+    return o.canvas.toDataURL("image/png");
+  });
+}
+function ocrTally(results,strong){
+  var tally={}, order=[];
+  results.forEach(function(r){
+    if(!r || !r.parsed || r.parsed.strong!==strong) return;
+    if(!tally[r.parsed.date]){ tally[r.parsed.date]=0; order.push(r.parsed.date); }
+    tally[r.parsed.date]++;
+  });
+  var best=null;
+  order.forEach(function(date){
+    if(!best || tally[date]>best.votes) best={date:date,votes:tally[date],strong:strong};
+  });
+  return best;
+}
+/* 回傳 {date,votes,strong} 或 null（底部未辨識到日期）；
+   三種前處理都執行失敗時拋出錯誤原因。 */
+function ocrPhotoDate(dataUrl){
+  var task=function(){
+    return loadImage(dataUrl).then(function(img){
+      var urls=ocrVariantDataUrls(img);
+      return getOcrWorker().then(function(worker){
+        var results=[];
+        var runVariant=function(i){
+          if(i>=urls.length) return Promise.resolve(results);
+          var consensus=ocrTally(results,true);
+          if(i===2 && consensus && consensus.votes>=2)
+            return Promise.resolve(results);
+          return withTimeout(worker.recognize(urls[i]),45000,"OCR 辨識逾時")
+            .then(function(res){
+              results.push({parsed:parseOcrDate(res&&res.data?res.data.text:"")});
+            },function(e){
+              results.push({parsed:null,error:e&&e.message?e.message:String(e)});
+            })
+            .then(function(){return runVariant(i+1);});
+        };
+        return runVariant(0);
+      });
+    }).then(function(results){
+      var errors=results.filter(function(r){return r.error;});
+      if(errors.length && errors.length===results.length)
+        throw new Error(errors[0].error);
+      return ocrTally(results,true) || ocrTally(results,false);
+    });
+  };
+  /* 同一 worker 依序辨識，避免多張照片同時辨識互相干擾 */
+  var queued=ocrQueue.then(task,task);
+  ocrQueue=queued.then(function(){},function(){});
+  return queued;
+}
 /* 加入照片後：有照片日期就用它修正該階段的缺失改善日期。
    多張（改善前）日期不同時採用最早日期，並在訊息中說明。 */
 function applyPhotoDateToStage(st,items){
   var dated=items.filter(function(p){return p.photoDate;});
+  var ocrError="", ocrNotFound=false;
+  items.forEach(function(p){
+    if(p.ocrError && !ocrError) ocrError=p.ocrError;
+    if(p.ocrNotFound) ocrNotFound=true;
+  });
   if(!dated.length){
-    toast("照片未含日期資訊，維持原「"+st.label+"日期」",4500);
+    toast("照片未含日期資訊，維持原「"+st.label+"日期」"+
+      (ocrError?"（照片底部日期辨識失敗："+ocrError+"）":
+       ocrNotFound?"（照片底部未辨識到日期文字）":""),6500);
     return;
   }
   var sorted=dated.slice().sort(function(a,b){
@@ -915,30 +1077,53 @@ function applyPhotoDateToStage(st,items){
     "（"+dated.length+" 張照片日期不同，採用最早日期）":"";
   var cur=$("d-"+st.key).value;
   var sourceLabel=PHOTO_DATE_SOURCE_LABEL[chosen.photoDateSource]||"照片日期";
+  var ocrNote="";
+  if(chosen.photoDateSource!=="OCR"){
+    if(ocrError) ocrNote="（照片底部日期辨識失敗："+ocrError+"，改用"+sourceLabel+"）";
+    else if(ocrNotFound) ocrNote="（照片底部未辨識到日期文字，改用"+sourceLabel+"）";
+  }
   if(chosen.photoDate!==cur){
     $("d-"+st.key).value=chosen.photoDate;
     toast("已依"+sourceLabel+"修正「"+st.label+"日期」："+
-      (cur?stampDate(cur):"未填")+" → "+stampDate(chosen.photoDate)+distinctNote,6500);
+      (cur?stampDate(cur):"未填")+" → "+stampDate(chosen.photoDate)+distinctNote+ocrNote,7500);
   }else{
     toast(sourceLabel+" "+stampDate(chosen.photoDate)+
-      " 與「"+st.label+"日期」相同"+distinctNote,4500);
+      " 與「"+st.label+"日期」相同"+distinctNote+ocrNote,5500);
   }
 }
 function addPendingFiles(st,files){
   if(!files.length) return;
+  toast("正在檢查照片日期（辨識照片底部日期文字）…",90000);
   Promise.all(files.map(function(f){
     return Promise.all([
       readFileDataUrl(f),
       readFileArrayBuffer(f).catch(function(){return null;})
     ]).then(function(parts){
-      /* 先檢查原圖日期（縮圖轉檔後 EXIF 會消失），再轉檔上傳 */
-      var detected=detectPhotoDate(f,parts[1]);
-      return toJpegIfNeeded(f,parts[0]).then(function(url){
+      /* 先檢查原圖日期（縮圖轉檔後 EXIF 會消失），再轉檔上傳。
+         OCR 辨識底部燒錄日期與轉檔同時進行；OCR 失敗不擋加入照片，
+         改用 EXIF／檔名／檔案日期並在訊息中說明原因。 */
+      var fallback=detectPhotoDate(f,parts[1]);
+      return Promise.all([
+        toJpegIfNeeded(f,parts[0]),
+        ocrPhotoDate(parts[0]).then(
+          function(ocr){return {ocr:ocr};},
+          function(e){return {ocrError:e&&e.message?e.message:String(e)};})
+      ]).then(function(pair){
+        var url=pair[0], ocr=pair[1].ocr, chosen=fallback;
+        if(ocr && ocr.date){
+          if(ocr.strong && (ocr.votes>=2 || !fallback || fallback.source!=="EXIF"))
+            chosen={date:ocr.date,source:"OCR"};
+          else if(!ocr.strong && ocr.votes>=2 &&
+                  (!fallback || fallback.source==="檔案"))
+            chosen={date:ocr.date,source:"OCR"};
+        }
         return {name:f.name||(st.key+".jpg"),
           type:(url.match(/^data:([^;]+);/)||[])[1]||f.type||"image/jpeg",
           dataUrl:url,
-          photoDate:detected?detected.date:"",
-          photoDateSource:detected?detected.source:""};
+          photoDate:chosen?chosen.date:"",
+          photoDateSource:chosen?chosen.source:"",
+          ocrError:pair[1].ocrError||"",
+          ocrNotFound:(!ocr || !ocr.date) && !pair[1].ocrError};
       });
     });
   })).then(function(items){
@@ -946,7 +1131,10 @@ function addPendingFiles(st,files){
     else state.pending[st.key]=items[0];
     applyPhotoDateToStage(st,items);
     renderThumbs(st);
-  }).catch(function(e){ $("formError").textContent=e.message; });
+  }).catch(function(e){
+    $("toast").classList.add("hidden");
+    $("formError").textContent=e.message;
+  });
 }
 function thumbHtml(src,stamp,cap,delAttr){
   /* src 只允許 data:image base64（待上傳預覽／後端縮圖），其餘一律不渲染，
@@ -1014,7 +1202,8 @@ function renderThumbs(st){
   var pend=st.multi?state.pending.before:(state.pending[st.key]?[state.pending[st.key]]:[]);
   pend.forEach(function(p,i){
     var cap="待上傳："+p.name+(p.photoDate?
-      "｜照片日期 "+stampDate(p.photoDate)+"（"+p.photoDateSource+"）":
+      "｜照片日期 "+stampDate(p.photoDate)+"（"+
+        (p.photoDateSource==="OCR"?"OCR 辨識":p.photoDateSource)+"）":
       "｜未含日期資訊");
     html+=thumbHtml(p.dataUrl,stamp,cap,'data-del-pending="'+st.key+":"+i+'"');
   });
