@@ -293,7 +293,7 @@ var PERM_LABELS = {view:"查看",create:"新增",edit:"修改",delete:"刪除",c
 var state = {
   token:"", user:null, records:[], selected:{}, filtered:[],
   editing:null,           // 原始紀錄（編輯時）或 null
-  existing:{before:[],during:"",after:""},  // 已存照片 id
+  existing:{before:[],during:[],after:[]},  // 已存照片 meta [{id,name}]
   pending:{before:[],during:null,after:null}, // 待上傳 {name,type,dataUrl}
   thumbCache:{}, imageCache:{},
   uploadJob:null, previewCanvases:[], accounts:[]
@@ -446,40 +446,47 @@ function imageDataUrl(result){
 }
 
 /* ---------- 紀錄欄位對應 ---------- */
-function photoRef(v){
-  if(!v) return "";
-  if(typeof v==="string") return v;
-  if(typeof v==="object")
-    return v.id||v.fileId||v.photoId||v.dataUrl||v.url||v.src||"";
-  return "";
+/* 後端照片格式（已確認）：list 回傳 beforePhoto／duringPhoto／afterPhoto
+   皆為 meta 陣列 [{id,name}]；save 的 record 也放同格式 meta，
+   新照片本體只放 uploads（純 base64），record 內絕不放 dataUrl。 */
+var STAGE_PHOTO_FIELD={before:"beforePhoto",during:"duringPhoto",after:"afterPhoto"};
+function photoMeta(v){
+  if(!v) return null;
+  if(typeof v==="string"){
+    var s=v.trim();
+    if(!s || s.indexOf("data:")===0) return null;
+    return {id:s,name:""};
+  }
+  if(typeof v==="object"){
+    var id=v.id||v.fileId||v.photoId||"";
+    if(!id || String(id).indexOf("data:")===0) return null;
+    return {id:String(id),name:v.name||v.fileName||""};
+  }
+  return null;
 }
-function photoList(v){
+function photoMetaList(v){
   if(typeof v==="string"){
     try{ v=JSON.parse(v); }catch(e){ v=v?[v]:[]; }
   }
   if(v && !Array.isArray(v) && typeof v==="object") v=[v];
-  return Array.isArray(v)?v.map(photoRef).filter(Boolean):[];
+  return Array.isArray(v)?v.map(photoMeta).filter(Boolean):[];
 }
-function beforeIds(r){
-  var v=r.photos;
-  if(v && !Array.isArray(v) && typeof v==="object" && (v.before||v.during||v.after))
-    return photoList(v.before);
-  var list=photoList(v);
-  if(list.length) return list;
-  return photoList(r.beforePhotos||r.beforePhotoIds||r.beforePhoto||
-    r.beforeImages||r.beforeImage||r.photoIds||[]);
+function stagePhotoMetas(r,key){
+  if(!r) return [];
+  var metas=photoMetaList(r[STAGE_PHOTO_FIELD[key]]);
+  if(metas.length) return metas;
+  /* 舊資料相容（只讀不寫）：舊欄位若有 id，讀出後儲存時改寫成 meta 陣列 */
+  var legacy=key==="before"?(r.beforePhotos||r.photos)
+    :key==="during"?(r.duringPhotos||r.during):(r.afterPhotos||r.after);
+  if(legacy && !Array.isArray(legacy) && typeof legacy==="object" &&
+     (legacy.before||legacy.during||legacy.after)) legacy=legacy[key];
+  return photoMetaList(legacy);
 }
 function stagePhotoId(r,key){
-  if(key==="before") return beforeIds(r)[0]||"";
-  var nested=(r.photos && typeof r.photos==="object" && !Array.isArray(r.photos))
-    ? photoList(r.photos[key])[0] : "";
-  if(nested) return nested;
-  if(key==="during")
-    return photoRef(r.duringPhoto||r.duringPhotoId||r.duringImage||
-      photoList(r.duringPhotos||r.duringImages)[0]||r.during||"");
-  return photoRef(r.after||r.afterPhoto||r.afterPhotoId||r.afterImage||
-    photoList(r.afterPhotos||r.afterImages)[0]||"");
+  var metas=stagePhotoMetas(r,key);
+  return metas.length?metas[0].id:"";
 }
+function clonePhotoMeta(m){return {id:m.id,name:m.name||""};}
 function stageDate(r,st){return r[st.date]||(st.key==="before"?r.date:"")||(st.key==="after"?r.fixed:"")||"";}
 function stageNotes(r,st){
   return r[st.notes]||(st.key==="before"?r.description:"")||(st.key==="after"?r.notes:"")||"";}
@@ -640,9 +647,9 @@ function buildStageForms(){
 }
 function openForm(record){
   state.editing=record||null;
-  state.existing={before:record?beforeIds(record):[],
-    during:record?stagePhotoId(record,"during"):"",
-    after:record?stagePhotoId(record,"after"):""};
+  state.existing={before:record?stagePhotoMetas(record,"before"):[],
+    during:record?stagePhotoMetas(record,"during"):[],
+    after:record?stagePhotoMetas(record,"after"):[]};
   state.pending={before:[],during:null,after:null};
   $("formTitle").textContent=record?("編輯缺失 "+record.id):"新增缺失";
   $("formError").textContent="";
@@ -685,8 +692,8 @@ function readFileDataUrl(file){
     fr.readAsDataURL(file);
   });
 }
-/* 後端只接受 data:image/(jpeg|png|webp) 且 base64 長度上限約 280 萬字元，
-   原圖（iPhone 照片）會超過而存不進去；比照原系統縮至最長邊 1600px、JPEG。 */
+/* uploads.data 為純 base64 且有長度上限，原圖（iPhone 照片）會超過；
+   比照原系統縮至最長邊 1600px、JPEG 後再上傳。 */
 function toJpegIfNeeded(file,dataUrl){
   return loadImage(dataUrl).then(function(img){
     var scale=Math.min(1,1600/Math.max(img.naturalWidth,img.naturalHeight));
@@ -718,7 +725,10 @@ function addPendingFiles(st,files){
   }).catch(function(e){ $("formError").textContent=e.message; });
 }
 function thumbHtml(src,stamp,cap,delAttr){
-  return '<div class="thumb"><img alt="照片" src="'+src+'">'+
+  /* src 只允許 data:image base64（待上傳預覽／後端縮圖），其餘一律不渲染，
+     避免照片 meta 或回傳值被當成 HTML／屬性注入 */
+  var safeSrc=/^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(src||"")?src:"";
+  return '<div class="thumb"><img alt="照片" src="'+esc(safeSrc)+'">'+
     (stamp?'<span class="stamp">'+esc(stamp)+"</span>":"")+
     '<button type="button" class="del" '+delAttr+'>移除</button>'+
     '<div class="cap">'+esc(cap)+"</div></div>";
@@ -727,11 +737,12 @@ function renderThumbs(st){
   var box=$("thumbs-"+st.key); if(!box) return;
   var stamp=stampDate($("d-"+st.key).value);
   var html="";
-  var existingIds=st.multi?state.existing.before:
-    (state.existing[st.key]?[state.existing[st.key]]:[]);
-  existingIds.forEach(function(id,i){
-    var src=state.thumbCache[id]||"";
-    html+=thumbHtml(src,stamp,"已儲存照片", 'data-del-existing="'+st.key+":"+i+'"');
+  var existingMetas=state.existing[st.key]||[];
+  var existingIds=existingMetas.map(function(m){return m.id;});
+  existingMetas.forEach(function(m,i){
+    var src=state.thumbCache[m.id]||"";
+    html+=thumbHtml(src,stamp,"已儲存照片"+(m.name?"："+m.name:""),
+      'data-del-existing="'+st.key+":"+i+'"');
   });
   var pend=st.multi?state.pending.before:(state.pending[st.key]?[state.pending[st.key]]:[]);
   pend.forEach(function(p,i){
@@ -741,8 +752,7 @@ function renderThumbs(st){
   box.querySelectorAll("[data-del-existing]").forEach(function(b){
     b.addEventListener("click",function(){
       var parts=b.getAttribute("data-del-existing").split(":");
-      if(st.multi) state.existing.before.splice(Number(parts[1]),1);
-      else state.existing[st.key]="";
+      state.existing[st.key].splice(Number(parts[1]),1);
       renderThumbs(st);
     });
   });
@@ -756,12 +766,13 @@ function renderThumbs(st){
   });
   existingIds.forEach(function(id){
     if(state.thumbCache[id]) return;
-    api("thumb",{id:id,fileId:id,photoId:id},60000).then(function(result){
+    /* image／thumb：payload 只放 {id}，回傳 dataUrl 字串 */
+    api("thumb",{id:id},60000).then(function(result){
       var url=imageDataUrl(result);
       if(url){ state.thumbCache[id]=url; renderThumbs(st); }
       else throw new Error("無縮圖");
     }).catch(function(){
-      api("image",{id:id,fileId:id,photoId:id},90000).then(function(result){
+      api("image",{id:id},90000).then(function(result){
         var url=imageDataUrl(result);
         if(url){ state.thumbCache[id]=url; renderThumbs(st); }
       }).catch(function(){});
@@ -770,11 +781,12 @@ function renderThumbs(st){
 }
 
 /* ---------- 儲存：先存文字，照片背景上傳 ---------- */
+/* 後端 save payload（已確認格式）：
+   {record:{...文字欄位,beforePhoto:[{id,name}],duringPhoto:[],afterPhoto:[],version},
+    uploads:{before:[{name,mimeType,data:純base64}],during:[],after:[]}}
+   record 只放已存照片 meta；新照片只進 uploads，data 不含 data: 前綴。 */
 function collectRecord(){
-  var base=state.editing?Object.assign({},state.editing):{};
-  delete base.beforePhotos; delete base.beforePhoto;
-  delete base.afterPhoto; delete base.during;
-  var r=Object.assign(base,{
+  var r={
     project:PROJECT, contractor:CONTRACTOR,
     building:$("rBuilding").value, floor:$("rFloor").value,
     location:$("rLocation").value.trim(), kind:$("rKind").value,
@@ -782,52 +794,55 @@ function collectRecord(){
     beforeDate:$("d-before").value, beforeNotes:$("n-before").value.trim(),
     duringDate:$("d-during").value, duringNotes:$("n-during").value.trim(),
     afterDate:$("d-after").value, afterNotes:$("n-after").value.trim(),
-    photos:state.existing.before.slice(),
-    duringPhoto:state.existing.during||"",
-    after:state.existing.after||""
-  });
+    beforePhoto:state.existing.before.map(clonePhotoMeta),
+    duringPhoto:state.existing.during.map(clonePhotoMeta),
+    afterPhoto:state.existing.after.map(clonePhotoMeta)
+  };
   r.date=r.beforeDate; r.description=r.beforeNotes;
   r.fixed=r.afterDate; r.notes=r.afterNotes;
-  if(!state.editing){ delete r.id; delete r.version; }
+  if(state.editing){
+    if(state.editing.id!==undefined && state.editing.id!==null) r.id=state.editing.id;
+    if(state.editing.version!==undefined && state.editing.version!==null)
+      r.version=state.editing.version;
+  }
   return r;
 }
-/* 儲存 payload：欄位同時平放與巢狀放在 record/data/input，
-   後端 API 無論讀哪一種格式都拿得到工程、位置與改善前說明；
-   照片 uploads 只放最外層，避免 dataUrl 重複膨脹。 */
-function savePayload(record,uploads){
-  var copy=Object.assign({},record,{
-    projectName:record.project,
-    beforeDescription:record.beforeNotes
+function emptyUploads(){return {before:[],during:[],after:[]};}
+/* 送出前清理：拿掉舊欄位（photos／during／after 等）與任何 dataUrl，
+   照片欄位一律正規化為 meta 陣列，避免把 dataUrl 塞進 record。 */
+function sanitizeRecordForSave(record){
+  var r=Object.assign({},record);
+  ["photos","beforePhotos","duringPhotos","afterPhotos","during","after",
+   "uploads","record","data","input"].forEach(function(k){delete r[k];});
+  Object.keys(r).forEach(function(k){
+    if(typeof r[k]==="string" && r[k].indexOf("data:")===0) delete r[k];
   });
-  return Object.assign({},record,{
-    projectName:record.project,
-    beforeDescription:record.beforeNotes,
-    uploads:uploads,
-    record:copy,
-    data:copy,
-    input:copy
-  });
+  r.beforePhoto=stagePhotoMetas(record,"before").map(clonePhotoMeta);
+  r.duringPhoto=stagePhotoMetas(record,"during").map(clonePhotoMeta);
+  r.afterPhoto=stagePhotoMetas(record,"after").map(clonePhotoMeta);
+  return r;
 }
-function collectPending(){
+function savePayload(record,uploads){
+  return {record:sanitizeRecordForSave(record),uploads:uploads||emptyUploads()};
+}
+function toUpload(p){
+  var data=String(p.dataUrl||"");
+  var comma=data.indexOf(",");
+  if(data.indexOf("data:")===0 && comma>=0) data=data.slice(comma+1);
+  var mimeType=p.type||"image/jpeg";
+  var name=p.name||"photo.jpg";
+  if(mimeType==="image/jpeg") name=name.replace(/\.[^.]+$/,"")+".jpg";
+  return {name:name,mimeType:mimeType,data:data};
+}
+function collectUploads(){
   return {
-    before:state.pending.before.map(function(p){return p.dataUrl;}),
-    during:state.pending.during?state.pending.during.dataUrl:"",
-    after:state.pending.after?state.pending.after.dataUrl:""
+    before:state.pending.before.map(toUpload),
+    during:state.pending.during?[toUpload(state.pending.during)]:[],
+    after:state.pending.after?[toUpload(state.pending.after)]:[]
   };
 }
-function pendingCount(p){return p.before.length+(p.during?1:0)+(p.after?1:0);}
-/* 後端 save 只讀 photos（改善前，id 或 dataUrl 陣列）、duringPhoto、after
-   三個欄位，不讀 uploads；照片必須直接放進這些欄位才存得進去。 */
-function recordWithPhotos(record,pending){
-  var r=Object.assign({},record);
-  var existingIds=photoList(record.photos).filter(function(v){
-    return v.indexOf("data:")!==0;});
-  r.photos=existingIds.concat(pending.before).slice(0,10);
-  r.duringPhoto=pending.during||
-    (photoRef(record.duringPhoto).indexOf("data:")===0?"":photoRef(record.duringPhoto));
-  r.after=pending.after||
-    (photoRef(record.after).indexOf("data:")===0?"":photoRef(record.after));
-  return r;
+function pendingCount(uploads){
+  return uploads.before.length+uploads.during.length+uploads.after.length;
 }
 function normalizeSaveResult(result,fallback){
   if(typeof result==="string") return {id:result,version:fallback.version,record:null};
@@ -842,19 +857,21 @@ $("recordForm").addEventListener("submit",function(ev){
   if(!$("d-before").value){err.textContent="請輸入改善前日期";return;}
   if(!$("n-before").value.trim()){err.textContent="請輸入改善前內容";return;}
   var record=collectRecord();
-  var pending=collectPending();
+  var uploads=collectUploads();
   var btn=$("saveBtn"); btn.disabled=true; btn.textContent="儲存文字中…";
-  var payload=savePayload(record,[]);
+  /* 先存文字與已存照片 meta（uploads 空），新照片背景上傳 */
+  var payload=savePayload(record,emptyUploads());
   api("save",payload,90000).then(function(result){
     var saved=normalizeSaveResult(result,record);
-    record.id=saved.id;
-    if(saved.version!==undefined && saved.version!==null) record.version=saved.version;
     if(saved.record) record=Object.assign({},record,saved.record);
+    if(saved.id!==undefined && saved.id!==null) record.id=saved.id;
+    if(saved.version!==undefined && saved.version!==null) record.version=saved.version;
     show("appView");
-    if(pendingCount(pending)){
+    if(pendingCount(uploads)){
       toast("文字已儲存，照片背景上傳中…",4500);
-      /* 後端 save 只回 id、版本已遞增，須重新讀清單取得最新 version 才能再存照片 */
-      startBackgroundUpload(record,pending,!saved.record);
+      /* save 未回傳完整 record 時版本可能已遞增，須重新讀清單取得最新
+         version 與照片 meta，才能再以 uploads 上傳新照片 */
+      startBackgroundUpload(record,uploads,!saved.record);
     }else{
       toast("已儲存");
       refreshList();
@@ -867,13 +884,13 @@ function setUploadBanner(msg,showRetry){
   $("uploadRetryBtn").classList.toggle("hidden",!showRetry);
   $("uploadBanner").classList.toggle("hidden",!msg);
 }
-function startBackgroundUpload(record,pending,needVersion){
-  state.uploadJob={record:record,pending:pending,needVersion:needVersion};
+function startBackgroundUpload(record,uploads,needVersion){
+  state.uploadJob={record:record,uploads:uploads,needVersion:needVersion};
   runBackgroundUpload();
 }
 function runBackgroundUpload(){
   var job=state.uploadJob; if(!job) return;
-  setUploadBanner("照片上傳中（"+pendingCount(job.pending)+" 張）…",false);
+  setUploadBanner("照片上傳中（"+pendingCount(job.uploads)+" 張）…",false);
   var prepare=Promise.resolve();
   if(job.needVersion){
     prepare=api("list",{},90000).then(function(result){
@@ -883,7 +900,8 @@ function runBackgroundUpload(){
     });
   }
   prepare.then(function(){
-    var payload=savePayload(recordWithPhotos(job.record,job.pending),[]);
+    /* 背景上傳：record 放文字＋已存 meta，照片本體放 uploads 純 base64 */
+    var payload=savePayload(job.record,job.uploads);
     return api("save",payload,300000);
   }).then(function(){
     state.uploadJob=null;
@@ -1033,7 +1051,8 @@ function fetchStageImage(record,st){
   if(id.indexOf("data:image/")===0 || /^https?:\/\//.test(id))
     return loadImage(id).catch(function(){return null;});
   if(state.imageCache[id]) return loadImage(state.imageCache[id]).catch(function(){return null;});
-  var payload={id:id,fileId:id,photoId:id};
+  /* image／thumb：payload 只放 {id}（meta 陣列第一筆），回傳 dataUrl 字串 */
+  var payload={id:id};
   function tryAction(action){
     return api(action,payload,120000).then(function(result){
       var url=imageDataUrl(result);
@@ -1194,13 +1213,13 @@ function drawReportPage(record,index,images,attachLabel){
     colW.forEach(function(w){
       ctx.strokeRect(X(x),X(y),X(w),X(rowH)); x+=w;
     });
-    // 左欄直書標籤
+    // 左欄直書標籤：逐字直立上下排列（改／善／前），不旋轉整段文字
     ctx.save();
     ctx.font="700 "+X(14*25.4/72)+"px "+SERIF;
     ctx.textAlign="center"; ctx.textBaseline="middle"; ctx.fillStyle="#000";
-    var label=st.label, ly=y+rowH/2-(label.length-1)*3.4;
+    var label=st.label, step=7.2, ly=y+rowH/2-(label.length-1)*step/2;
     for(var i=0;i<label.length;i++)
-      ctx.fillText(label[i],X(tx+colW[0]/2),X(ly+i*6.8));
+      ctx.fillText(label[i],X(tx+colW[0]/2),X(ly+i*step));
     ctx.restore();
     // 中欄照片
     var img=images[st.key];
@@ -1356,8 +1375,22 @@ function docxRun(text,opts){
     '<w:t xml:space="preserve">'+escXml(text)+"</w:t></w:r>";
 }
 function docxPara(runs,align,spacingAfter){
-  return "<w:p><w:pPr>"+(align?'<w:jc w:val="'+align+'"/>':"")+
-    '<w:spacing w:after="'+(spacingAfter||0)+'"/></w:pPr>'+runs+"</w:p>";
+  /* pPr 子元素順序依 OOXML 規範：spacing 在 jc 之前，嚴格的預覽程式才不會丟棄設定 */
+  return "<w:p><w:pPr>"+
+    '<w:spacing w:after="'+(spacingAfter||0)+'"/>'+
+    (align?'<w:jc w:val="'+align+'"/>':"")+"</w:pPr>"+runs+"</w:p>";
+}
+/* 左欄直書：逐字一段、置中、字體直立上下排列（改／善／前）。
+   不可用 w:textDirection 的 btLr／tbRl，那會把整段橫字旋轉 90 度。 */
+function docxVerticalLabelXml(label){
+  var chars=String(label).split("");
+  return chars.map(function(ch,i){
+    var last=i===chars.length-1;
+    return "<w:p><w:pPr>"+(last?"":"<w:keepNext/>")+
+      '<w:spacing w:after="'+(last?0:240)+'" w:line="360" w:lineRule="auto"/>'+
+      '<w:jc w:val="center"/></w:pPr>'+
+      docxRun(ch,{pt:14,bold:true})+"</w:p>";
+  }).join("");
 }
 function attachShapeXml(label){
   // 浮動直書文字框：頁面右上角，上 0.5cm、右 0.6cm，不影響表格位置
@@ -1442,12 +1475,13 @@ function makeDocx(items,prefix){
         docxPara(docxRun(rocDate(stageDate(r,st)),{pt:12}),"left",40)+
         content.split(/\n/).map(function(line){
           return docxPara(docxRun(line,{pt:12}),"left",0);}).join("");
-      /* 左欄直書：逐字分段置中（textDirection 在部分 Word 預覽不生效） */
-      var labelXml=st.label.split("").map(function(ch){
-        return docxPara(docxRun(ch,{pt:14,bold:true}),"center",120);}).join("");
+      /* 左欄直書：逐字直立上下排列；儲存格明定 lrTb（水平、字直立），
+         避免預覽程式把左欄當成旋轉 90 度的橫字（btLr／tbRl） */
+      var labelXml=docxVerticalLabelXml(st.label);
       body+="<w:tr><w:trPr><w:trHeight w:val=\"4082\" w:hRule=\"atLeast\"/></w:trPr>"+
         '<w:tc><w:tcPr><w:tcW w:w="'+colTw[0]+'" w:type="dxa"/>'+
-        '<w:vAlign w:val="center"/></w:tcPr>'+labelXml+"</w:tc>"+
+        '<w:textDirection w:val="lrTb"/><w:vAlign w:val="center"/></w:tcPr>'+
+        labelXml+"</w:tc>"+
         '<w:tc><w:tcPr><w:tcW w:w="'+colTw[1]+'" w:type="dxa"/>'+
         '<w:vAlign w:val="center"/></w:tcPr>'+imgXml+"</w:tc>"+
         '<w:tc><w:tcPr><w:tcW w:w="'+colTw[2]+'" w:type="dxa"/>'+
