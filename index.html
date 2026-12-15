@@ -1,0 +1,1331 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<title>永興開閉所施工缺失管理系統</title>
+<style>
+:root{
+  --bg:#eef2f5; --card:#ffffff; --ink:#17242e; --muted:#5b6b76; --line:#d5dee5;
+  --blue:#0b6fa4; --blue-dark:#085a86; --blue-soft:#e3f0f8; --red:#c81e1e;
+  --green:#137547; --amber:#b45309; --gray-btn:#e8edf1; --input:#ffffff;
+  --shadow:0 2px 10px rgba(20,45,65,.10);
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#10171d;--card:#1a242e;--ink:#e8eff4;--muted:#9db0bd;--line:#33424f;
+    --blue:#2b93c9;--blue-dark:#57aed8;--blue-soft:#17384c;--red:#ff7a72;
+    --green:#4cc38a;--amber:#f0a35e;--gray-btn:#26333f;--input:#121c24;
+    --shadow:0 2px 10px rgba(0,0,0,.4);}
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;
+  padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));}
+button,input,select,textarea{font:inherit;color:inherit}
+button{min-height:44px;border:0;border-radius:10px;padding:10px 16px;cursor:pointer;
+  background:var(--gray-btn);font-weight:700;font-size:16px}
+button:active{transform:translateY(1px)}
+button:disabled{opacity:.55;cursor:default}
+.btn-primary{background:var(--blue);color:#fff}
+.btn-danger{background:var(--red);color:#fff}
+.btn-ghost{background:transparent;color:var(--blue)}
+input[type=text],input[type=password],input[type=date],input[type=search],select,textarea{
+  width:100%;min-height:48px;border:1px solid var(--line);border-radius:10px;
+  background:var(--input);padding:10px 12px;font-size:16px}
+textarea{min-height:84px;resize:vertical;line-height:1.55}
+label.flabel{display:block;font-weight:700;margin:0 0 6px}
+.wrap{max-width:1080px;margin:0 auto;padding:16px 14px 48px}
+.hidden{display:none!important}
+/* login */
+.login-box{max-width:420px;margin:8vh auto 0;background:var(--card);border-radius:16px;
+  box-shadow:var(--shadow);padding:28px 24px}
+.login-box h1{font-size:23px;line-height:1.4;margin:0 0 4px}
+.login-box .sub{color:var(--muted);margin:0 0 22px}
+.field{margin-bottom:16px}
+.err{color:var(--red);font-weight:700;min-height:24px;margin:10px 0 0;white-space:pre-wrap}
+.w-full{width:100%}
+/* app */
+.topbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.topbar h1{font-size:21px;margin:0;flex:1 1 auto;line-height:1.35}
+.who{color:var(--muted);font-size:14px}
+.panel{background:var(--card);border-radius:14px;box-shadow:var(--shadow);padding:16px;margin-bottom:14px}
+.toolbar{display:flex;flex-wrap:wrap;gap:10px}
+.toolbar button{flex:1 1 118px}
+.selbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
+.selbar button{flex:0 1 auto}
+#selCount{color:var(--blue);font-weight:800;font-size:17px;margin-right:auto}
+.filters{display:grid;grid-template-columns:1fr;gap:12px;margin-top:16px}
+@media(min-width:720px){.filters{grid-template-columns:2fr 1fr 1fr 1fr}}
+.count{color:var(--muted);margin:14px 2px 8px}
+.rec{display:flex;gap:12px;align-items:flex-start;background:var(--card);border:2px solid transparent;
+  border-radius:14px;box-shadow:var(--shadow);padding:14px;margin-bottom:10px;cursor:pointer}
+.rec.checked{border-color:var(--blue);background:var(--blue-soft)}
+.rec .pick{display:flex;align-items:center;justify-content:center;width:44px;height:44px;flex:0 0 44px;cursor:pointer}
+.rec input[type=checkbox]{width:30px;height:30px;accent-color:var(--blue);cursor:pointer}
+.rec-main{flex:1;min-width:0}
+.rec-title{font-weight:800;font-size:17px;line-height:1.45;overflow-wrap:anywhere}
+.rec-meta{color:var(--muted);font-size:14px;line-height:1.6;margin-top:3px;overflow-wrap:anywhere}
+.badge{display:inline-block;border-radius:999px;padding:2px 10px;font-size:13px;font-weight:800;
+  background:var(--gray-btn);vertical-align:2px}
+.badge.s-待改善{background:#fde8e8;color:#a11212}
+.badge.s-改善中{background:#fff1d6;color:#92580a}
+.badge.s-待複查{background:#e0ecff;color:#1d4fa1}
+.badge.s-已結案{background:#dcf3e6;color:#0d5c36}
+@media(prefers-color-scheme:dark){
+  .badge.s-待改善{background:#4a1d1d;color:#ffb4ac}.badge.s-改善中{background:#4a3517;color:#ffcf8a}
+  .badge.s-待複查{background:#1d3357;color:#a9c8ff}.badge.s-已結案{background:#173d2a;color:#8fe0b6}}
+.empty{text-align:center;color:var(--muted);padding:44px 12px}
+/* form */
+.form-grid{display:grid;grid-template-columns:1fr;gap:14px}
+@media(min-width:720px){.form-grid{grid-template-columns:1fr 1fr}.span2{grid-column:span 2}}
+.stage{border:1px solid var(--line);border-radius:14px;padding:16px;margin-top:16px;background:var(--card)}
+.stage h2{margin:0 0 14px;font-size:19px}
+.stage .field{margin-bottom:14px}
+.thumbs{display:flex;flex-wrap:wrap;gap:12px;margin-top:10px}
+.thumb{position:relative;width:calc(50% - 6px);max-width:320px}
+@media(min-width:720px){.thumb{width:240px}}
+.thumb img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:10px;display:block;background:var(--gray-btn)}
+.thumb .stamp{position:absolute;right:8px;bottom:8px;color:#ff1a1a;font-weight:900;font-size:17px;
+  text-shadow:0 1px 2px rgba(255,255,255,.85),0 0 4px rgba(255,255,255,.6);pointer-events:none}
+.thumb .del{position:absolute;top:6px;right:6px;min-height:36px;padding:4px 12px;border-radius:8px;
+  background:rgba(20,20,20,.72);color:#fff;font-size:14px}
+.thumb .cap{font-size:13px;color:var(--muted);margin-top:4px;overflow-wrap:anywhere}
+.photo-btns{display:flex;gap:10px;flex-wrap:wrap}
+.photo-btns button{flex:1 1 140px}
+.form-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:20px}
+.form-actions button{flex:1 1 140px}
+/* modal / toast / banner */
+.overlay{position:fixed;inset:0;background:rgba(10,20,30,.55);z-index:50;display:flex;
+  align-items:center;justify-content:center;padding:16px}
+.modal{background:var(--card);border-radius:16px;padding:22px;width:100%;max-width:440px;max-height:92vh;overflow:auto}
+.modal h2{margin:0 0 14px;font-size:20px}
+.modal .row{display:flex;gap:10px;margin-top:18px}
+.modal .row button{flex:1}
+.checkline{display:flex;align-items:center;gap:12px;min-height:48px;cursor:pointer;font-weight:700}
+.checkline input{width:26px;height:26px;accent-color:var(--blue)}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(22px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+  background:#17242e;color:#fff;border-radius:12px;padding:13px 18px;font-weight:700;z-index:80;
+  max-width:min(92vw,560px);text-align:center;box-shadow:var(--shadow)}
+#uploadBanner{position:fixed;left:12px;right:12px;bottom:calc(12px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+  background:var(--card);border:2px solid var(--blue);border-radius:14px;padding:12px 14px;z-index:70;
+  display:flex;gap:10px;align-items:center;box-shadow:var(--shadow)}
+#uploadBanner .msg{flex:1;font-weight:700}
+@media(min-width:720px){#uploadBanner{left:auto;width:460px}}
+/* preview */
+#previewOverlay{position:fixed;inset:0;background:#3c4650;z-index:60;overflow:auto;padding:14px 10px 90px}
+#previewBar{position:fixed;left:0;right:0;bottom:0;background:var(--card);z-index:61;display:flex;gap:10px;
+  padding:12px 14px calc(12px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+#previewBar button{flex:1}
+.page-img{display:block;width:min(100%,820px);margin:0 auto 16px;background:#fff;box-shadow:0 4px 18px rgba(0,0,0,.35)}
+#previewPages table{width:100%;border-collapse:collapse;font-size:14px;min-width:640px}
+#previewPages th,#previewPages td{border:1px solid #333;padding:6px;text-align:left;vertical-align:top}
+#printArea{display:none}
+.acct-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px 4px;border-bottom:1px solid var(--line);cursor:pointer;min-height:52px}
+.acct-row .grow{flex:1;min-width:180px}
+.perms{display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}
+@media(min-width:720px){.perms{grid-template-columns:repeat(3,1fr)}}
+@media print{
+  body{background:#fff;padding:0}
+  #loginView,#appView,#formView,#accountsView,#toast,#uploadBanner,#previewOverlay,#previewBar,.overlay{display:none!important}
+  #printArea{display:block}
+  #printArea img{width:100%;page-break-after:always}
+  #printArea table{width:100%;border-collapse:collapse;font-size:12px}
+  #printArea th,#printArea td{border:1px solid #333;padding:5px;text-align:left}
+  @page{size:A4;margin:10mm}
+}
+</style>
+</head>
+<body>
+
+<!-- 登入 -->
+<section id="loginView" class="wrap">
+  <div class="login-box">
+    <h1>永興開閉所施工缺失管理系統</h1>
+    <p class="sub">員工登入</p>
+    <form id="loginForm">
+      <div class="field"><label class="flabel" for="loginAccount">帳號（4 碼數字）</label>
+        <input id="loginAccount" type="text" inputmode="numeric" autocomplete="username" maxlength="4" required></div>
+      <div class="field"><label class="flabel" for="loginPassword">密碼</label>
+        <input id="loginPassword" type="password" autocomplete="current-password" required></div>
+      <button id="loginBtn" class="btn-primary w-full" type="submit">登入</button>
+      <p class="err" id="loginError" role="alert"></p>
+    </form>
+  </div>
+</section>
+
+<!-- 清單 -->
+<section id="appView" class="wrap hidden">
+  <div class="topbar">
+    <h1>永興開閉所施工缺失管理系統</h1>
+    <span class="who" id="who"></span>
+    <button id="accountsBtn" class="hidden" type="button">帳號管理</button>
+    <button id="logoutBtn" type="button">登出</button>
+  </div>
+  <div class="panel">
+    <div class="toolbar">
+      <button id="newBtn" class="btn-primary" type="button">新增缺失</button>
+      <button id="refreshBtn" type="button">重新整理</button>
+      <button id="printListBtn" type="button">列印清單</button>
+      <button id="csvBtn" type="button">輸出 CSV</button>
+      <button id="previewBtn" type="button">改善照片表列印預覽</button>
+      <button id="pdfBtn" class="btn-primary" type="button">輸出 PDF</button>
+      <button id="wordBtn" class="btn-primary" type="button">輸出 Word</button>
+    </div>
+    <div class="selbar">
+      <span id="selCount">已選 0 筆</span>
+      <button id="selectAllBtn" class="btn-primary" type="button">全選</button>
+      <button id="clearSelBtn" class="btn-primary" type="button">清除勾選</button>
+    </div>
+    <div class="filters">
+      <div><label class="flabel" for="fKeyword">關鍵字</label>
+        <input id="fKeyword" type="search" placeholder="編號、地點、內容、承攬商"></div>
+      <div><label class="flabel" for="fStatus">狀態</label>
+        <select id="fStatus"><option value="">全部</option><option>待改善</option><option>改善中</option><option>待複查</option><option>已結案</option></select></div>
+      <div><label class="flabel" for="fBuilding">建築物別</label>
+        <select id="fBuilding"><option value="">全部</option></select></div>
+      <div><label class="flabel" for="fKind">缺失類別</label>
+        <select id="fKind"><option value="">全部</option></select></div>
+    </div>
+  </div>
+  <p class="count" id="count"></p>
+  <div id="records"></div>
+</section>
+
+<!-- 新增／編輯 -->
+<section id="formView" class="wrap hidden">
+  <div class="topbar">
+    <button id="backBtn" type="button">← 返回清單</button>
+    <h1 id="formTitle">新增缺失</h1>
+  </div>
+  <form id="recordForm">
+    <div class="panel">
+      <div class="form-grid">
+        <div><label class="flabel" for="rProject">工程名稱</label>
+          <input id="rProject" type="text" value="永興開閉所新建工程" readonly></div>
+        <div><label class="flabel" for="rContractor">承攬商</label>
+          <input id="rContractor" type="text" value="安全營造有限公司" readonly></div>
+        <div><label class="flabel" for="rBuilding">建築物別</label><select id="rBuilding"></select></div>
+        <div><label class="flabel" for="rFloor">樓層別</label><select id="rFloor"></select></div>
+        <div class="span2"><label class="flabel" for="rLocation">缺失位置</label>
+          <input id="rLocation" type="text" placeholder="自行輸入缺失位置" required></div>
+        <div><label class="flabel" for="rKind">缺失類別</label><select id="rKind"></select></div>
+        <div><label class="flabel" for="rStatus">狀態</label>
+          <select id="rStatus"><option>待改善</option><option>改善中</option><option>待複查</option><option>已結案</option></select></div>
+        <div><label class="flabel" for="rDue">改善期限</label><input id="rDue" type="date"></div>
+      </div>
+    </div>
+    <div id="stages"></div>
+    <p class="err" id="formError" role="alert"></p>
+    <div class="form-actions">
+      <button id="saveBtn" class="btn-primary" type="submit">儲存紀錄</button>
+      <button id="cancelBtn" type="button">取消</button>
+      <button id="deleteBtn" class="btn-danger hidden" type="button">刪除紀錄</button>
+    </div>
+  </form>
+</section>
+
+<!-- 帳號管理 -->
+<section id="accountsView" class="wrap hidden">
+  <div class="topbar">
+    <button id="acctBackBtn" type="button">← 返回清單</button>
+    <h1>帳號管理</h1>
+  </div>
+  <div class="panel">
+    <form id="accountForm">
+      <div class="form-grid">
+        <div><label class="flabel" for="aAccount">帳號（4 碼數字）</label>
+          <input id="aAccount" type="text" inputmode="numeric" maxlength="4" required></div>
+        <div><label class="flabel" for="aName">姓名</label><input id="aName" type="text" required></div>
+        <div><label class="flabel" for="aRole">身分</label>
+          <select id="aRole"><option>管理員</option><option>監造</option><option>承攬商</option><option>唯讀</option></select></div>
+        <div><label class="flabel" for="aOrg">單位或公司</label><input id="aOrg" type="text"></div>
+        <div><label class="flabel" for="aPassword">密碼（新增必填；修改留空不變更）</label>
+          <input id="aPassword" type="password" autocomplete="new-password"></div>
+        <div><label class="flabel" for="aActive">狀態</label>
+          <select id="aActive"><option value="1">啟用</option><option value="0">停用</option></select></div>
+        <div class="span2"><span class="flabel">權限</span>
+          <div class="perms" id="aPerms"></div></div>
+        <div class="span2"><label class="flabel" for="aNotes">備註</label>
+          <input id="aNotes" type="text"></div>
+      </div>
+      <p class="err" id="accountError" role="alert"></p>
+      <div class="form-actions">
+        <button class="btn-primary" type="submit">儲存帳號</button>
+        <button id="accountClearBtn" type="button">新增／清除</button>
+      </div>
+    </form>
+  </div>
+  <div class="panel" id="accountList"></div>
+</section>
+
+<div id="modalRoot"></div>
+<div id="toast" class="hidden" role="status"></div>
+<div id="uploadBanner" class="hidden"><span class="msg" id="uploadMsg"></span>
+  <button id="uploadRetryBtn" class="btn-primary hidden" type="button">重試上傳</button></div>
+
+<div id="previewOverlay" class="hidden">
+  <div id="previewPages"></div>
+  <div id="previewBar">
+    <button id="previewPdfBtn" class="btn-primary" type="button">下載 PDF</button>
+    <button id="previewCloseBtn" type="button">關閉</button>
+  </div>
+</div>
+<div id="printArea"></div>
+
+<script>
+"use strict";
+var API_URL = "https://script.google.com/macros/s/AKfycbzqWJDxyjpX4x_VLXRpqa2ctjUWlA2Kd22-zct6Ve6MqjVXGapvfSmPrJHeapjcYxU/exec";
+var PROJECT = "永興開閉所新建工程";
+var CONTRACTOR = "安全營造有限公司";
+var BUILDINGS = ["A棟","B棟","搬運道","電纜涵洞","排水溝渠"];
+var FLOORS = ["地下室","1樓","2樓","3樓","屋頂","屋凸層","無"];
+var KINDS = ["結構","裝修","附屬機電","修飾"];
+var STAGES = [
+  {key:"before", label:"改善前", date:"beforeDate", notes:"beforeNotes", multi:true},
+  {key:"during", label:"改善中", date:"duringDate", notes:"duringNotes", multi:false},
+  {key:"after",  label:"改善後", date:"afterDate",  notes:"afterNotes",  multi:false}
+];
+var PERM_LABELS = {view:"查看",create:"新增",edit:"修改",delete:"刪除",close:"複查結案",accounts:"帳號管理"};
+
+var state = {
+  token:"", user:null, records:[], selected:{}, filtered:[],
+  editing:null,           // 原始紀錄（編輯時）或 null
+  existing:{before:[],during:"",after:""},  // 已存照片 id
+  pending:{before:[],during:null,after:null}, // 待上傳 {name,type,dataUrl}
+  thumbCache:{}, imageCache:{},
+  uploadJob:null, previewCanvases:[], accounts:[]
+};
+
+function $(id){return document.getElementById(id);}
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){
+  return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+function todayStr(){var d=new Date(),p=function(n){return String(n).padStart(2,"0");};
+  return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate());}
+function stampDate(s){return s ? String(s).replace(/-/g,"/") : "";}
+function rocDate(s){
+  var m=String(s||"").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if(!m) return s||"";
+  return (Number(m[1])-1911)+"."+m[2]+"."+m[3];
+}
+var toastTimer=null;
+function toast(msg,ms){
+  var t=$("toast"); t.textContent=msg; t.classList.remove("hidden");
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(function(){t.classList.add("hidden");}, ms||3200);
+}
+function show(view){
+  ["loginView","appView","formView","accountsView"].forEach(function(v){
+    $(v).classList.toggle("hidden", v!==view);});
+  window.scrollTo(0,0);
+}
+function perm(k){return !!(state.user && state.user.permissions && state.user.permissions[k]);}
+
+/* ---------- API ---------- */
+function api(action,payload,timeoutMs){
+  var ctrl = ("AbortController" in window) ? new AbortController() : null;
+  var timer = ctrl ? setTimeout(function(){ctrl.abort();}, timeoutMs||90000) : null;
+  return fetch(API_URL,{
+    method:"POST",
+    headers:{"Content-Type":"text/plain;charset=utf-8"},
+    body:JSON.stringify({action:action,token:state.token,payload:payload||{}}),
+    signal:ctrl?ctrl.signal:undefined
+  }).then(function(res){
+    return res.text().then(function(text){
+      var data;
+      try{ data=JSON.parse(text); }
+      catch(e){ throw new Error("伺服器回應異常（HTTP "+res.status+"），請稍後再試"); }
+      if(!data || data.ok!==true){
+        var msg=(data&&data.error)||"操作失敗";
+        if(/逾時|重新登入|停用/.test(msg) && action!=="login"){ forceLogin(msg); }
+        throw new Error(msg);
+      }
+      return data.result;
+    });
+  }).catch(function(e){
+    if(e && e.name==="AbortError") throw new Error("連線逾時，請檢查網路後再試");
+    if(e instanceof TypeError) throw new Error("無法連線到伺服器，請檢查網路後再試");
+    throw e;
+  }).finally(function(){ if(timer) clearTimeout(timer); });
+}
+function forceLogin(msg){
+  state.token=""; state.user=null; state.records=[]; state.selected={};
+  $("loginError").textContent=msg||"";
+  show("loginView");
+}
+function asArray(result,key){
+  if(Array.isArray(result)) return result;
+  if(result && Array.isArray(result[key])) return result[key];
+  return [];
+}
+function imageDataUrl(result){
+  if(!result) return "";
+  if(typeof result==="string") return result;
+  if(result.dataUrl) return result.dataUrl;
+  if(result.url) return result.url;
+  if(result.base64) return "data:"+(result.mimeType||result.type||"image/jpeg")+";base64,"+result.base64;
+  if(result.data && typeof result.data==="string")
+    return result.data.indexOf("data:")===0 ? result.data
+      : "data:"+(result.mimeType||"image/jpeg")+";base64,"+result.data;
+  return "";
+}
+
+/* ---------- 紀錄欄位對應 ---------- */
+function beforeIds(r){
+  var v=r.photos||r.beforePhotos||r.beforePhoto||[];
+  if(typeof v==="string"){ try{v=JSON.parse(v);}catch(e){v=v?[v]:[];} }
+  return Array.isArray(v)?v.filter(Boolean):[];
+}
+function stagePhotoId(r,key){
+  if(key==="before") return beforeIds(r)[0]||"";
+  if(key==="during") return r.duringPhoto||r.during||"";
+  return r.after||r.afterPhoto||"";
+}
+function stageDate(r,st){return r[st.date]||(st.key==="before"?r.date:"")||(st.key==="after"?r.fixed:"")||"";}
+function stageNotes(r,st){
+  return r[st.notes]||(st.key==="before"?r.description:"")||(st.key==="after"?r.notes:"")||"";}
+
+/* ---------- 登入 ---------- */
+$("loginForm").addEventListener("submit",function(ev){
+  ev.preventDefault();
+  var btn=$("loginBtn"); btn.disabled=true; btn.textContent="登入中…";
+  $("loginError").textContent="";
+  api("login",{account:$("loginAccount").value.trim(),password:$("loginPassword").value},60000)
+  .then(function(result){
+    state.token=result.token; state.user=result.user||{};
+    $("loginPassword").value="";
+    $("who").textContent=(state.user.name||state.user.account||"")+
+      (state.user.role?"（"+state.user.role+"）":"");
+    $("accountsBtn").classList.toggle("hidden",!perm("accounts"));
+    $("newBtn").classList.toggle("hidden",!perm("create"));
+    show("appView");
+    return refreshList();
+  }).catch(function(e){ $("loginError").textContent=e.message; })
+  .finally(function(){ btn.disabled=false; btn.textContent="登入"; });
+});
+$("logoutBtn").addEventListener("click",function(){
+  api("logout",{},30000).catch(function(){});
+  forceLogin("");
+  toast("已登出");
+});
+
+/* ---------- 清單 ---------- */
+function fillSelect(sel,options,keepAll){
+  var cur=sel.value;
+  sel.innerHTML=(keepAll?'<option value="">全部</option>':"")+
+    options.map(function(o){return '<option value="'+esc(o)+'">'+esc(o)+"</option>";}).join("");
+  if(cur && options.indexOf(cur)>=0) sel.value=cur;
+}
+function refreshList(){
+  $("refreshBtn").disabled=true;
+  return api("list",{},90000).then(function(result){
+    state.records=asArray(result,"records");
+    var ids={}; state.records.forEach(function(r){ids[r.id]=1;});
+    Object.keys(state.selected).forEach(function(id){ if(!ids[id]) delete state.selected[id]; });
+    var buildings=BUILDINGS.slice(), kinds=KINDS.slice();
+    state.records.forEach(function(r){
+      if(r.building && buildings.indexOf(r.building)<0) buildings.push(r.building);
+      if(r.kind && kinds.indexOf(r.kind)<0) kinds.push(r.kind);
+    });
+    fillSelect($("fBuilding"),buildings,true);
+    fillSelect($("fKind"),kinds,true);
+    renderList();
+  }).catch(function(e){ toast(e.message,5000); })
+  .finally(function(){ $("refreshBtn").disabled=false; });
+}
+$("refreshBtn").addEventListener("click",refreshList);
+["fKeyword","fStatus","fBuilding","fKind"].forEach(function(id){
+  $(id).addEventListener("input",renderList);
+  $(id).addEventListener("change",renderList);
+});
+function renderList(){
+  var kw=$("fKeyword").value.trim().toLowerCase();
+  var st=$("fStatus").value, bd=$("fBuilding").value, kd=$("fKind").value;
+  state.filtered=state.records.filter(function(r){
+    if(st && r.status!==st) return false;
+    if(bd && r.building!==bd) return false;
+    if(kd && r.kind!==kd) return false;
+    if(kw){
+      var hay=[r.id,r.project,r.location,r.description,r.beforeNotes,r.contractor,
+        r.building,r.floor,r.kind,r.status].join(" ").toLowerCase();
+      if(hay.indexOf(kw)<0) return false;
+    }
+    return true;
+  });
+  $("count").textContent="顯示 "+state.filtered.length+" / "+state.records.length+" 筆";
+  updateSelCount();
+  var box=$("records");
+  if(!state.filtered.length){
+    box.innerHTML='<div class="panel empty">沒有符合的缺失紀錄</div>'; return;
+  }
+  box.innerHTML=state.filtered.map(function(r){
+    var checked=!!state.selected[r.id];
+    var meta=[r.building,r.floor,r.kind,r.contractor].filter(Boolean).join("｜");
+    var dates="改善前 "+(rocDate(stageDate(r,STAGES[0]))||"—")+
+      "　改善中 "+(rocDate(stageDate(r,STAGES[1]))||"—")+
+      "　改善後 "+(rocDate(stageDate(r,STAGES[2]))||"—");
+    return '<div class="rec'+(checked?" checked":"")+'" data-id="'+esc(r.id)+'">'+
+      '<label class="pick" aria-label="勾選輸出"><input type="checkbox" data-pick="'+esc(r.id)+'"'+
+        (checked?" checked":"")+'></label>'+
+      '<div class="rec-main"><div class="rec-title">'+esc(r.id)+"｜"+esc(r.project||PROJECT)+
+        "｜"+esc(r.location||"")+' <span class="badge s-'+esc(r.status||"")+'">'+esc(r.status||"")+"</span></div>"+
+      '<div class="rec-meta">'+esc(meta)+"</div>"+
+      '<div class="rec-meta">'+esc(stageNotes(r,STAGES[0]))+"</div>"+
+      '<div class="rec-meta">'+esc(dates)+"</div></div></div>";
+  }).join("");
+  box.querySelectorAll("[data-pick]").forEach(function(cb){
+    cb.addEventListener("click",function(ev){ev.stopPropagation();});
+    cb.addEventListener("change",function(){
+      if(cb.checked) state.selected[cb.getAttribute("data-pick")]=1;
+      else delete state.selected[cb.getAttribute("data-pick")];
+      cb.closest(".rec").classList.toggle("checked",cb.checked);
+      updateSelCount();
+    });
+  });
+  box.querySelectorAll(".rec").forEach(function(el){
+    el.addEventListener("click",function(ev){
+      if(ev.target.closest(".pick")) return;
+      var r=state.records.find(function(x){return String(x.id)===el.getAttribute("data-id");});
+      if(r) openForm(r);
+    });
+  });
+}
+function updateSelCount(){
+  $("selCount").textContent="已選 "+Object.keys(state.selected).length+" 筆";
+}
+$("selectAllBtn").addEventListener("click",function(){
+  state.filtered.forEach(function(r){state.selected[r.id]=1;}); renderList();
+});
+$("clearSelBtn").addEventListener("click",function(){
+  state.selected={}; renderList();
+});
+function selectedRecords(){
+  return state.records.filter(function(r){return state.selected[r.id];});
+}
+
+/* ---------- 表單 ---------- */
+function optionsWithValue(base,value){
+  var opts=base.slice();
+  if(value && opts.indexOf(value)<0) opts.push(value);
+  return opts;
+}
+function buildStageForms(){
+  $("stages").innerHTML=STAGES.map(function(st){
+    return '<div class="stage"><h2>'+st.label+'</h2>'+
+      '<div class="field"><label class="flabel" for="d-'+st.key+'">'+st.label+'日期</label>'+
+      '<input id="d-'+st.key+'" type="date"></div>'+
+      '<div class="field"><label class="flabel" for="n-'+st.key+'">'+st.label+'內容</label>'+
+      '<textarea id="n-'+st.key+'" placeholder="輸入'+st.label+'內容"></textarea></div>'+
+      '<div class="field"><span class="flabel">'+st.label+'照片'+(st.multi?"（可多張）":"")+'</span>'+
+      '<div class="photo-btns">'+
+      '<button type="button" data-cam="'+st.key+'">直接拍攝</button>'+
+      '<button type="button" data-gal="'+st.key+'">從相簿選擇</button></div>'+
+      '<input id="cam-'+st.key+'" type="file" accept="image/*" capture="environment" class="hidden"'+(st.multi?" multiple":"")+'>'+
+      '<input id="gal-'+st.key+'" type="file" accept="image/*" class="hidden"'+(st.multi?" multiple":"")+'>'+
+      '<div class="thumbs" id="thumbs-'+st.key+'"></div></div></div>';
+  }).join("");
+  STAGES.forEach(function(st){
+    document.querySelector('[data-cam="'+st.key+'"]').addEventListener("click",function(){$("cam-"+st.key).click();});
+    document.querySelector('[data-gal="'+st.key+'"]').addEventListener("click",function(){$("gal-"+st.key).click();});
+    ["cam-","gal-"].forEach(function(p){
+      $(p+st.key).addEventListener("change",function(ev){
+        addPendingFiles(st,Array.prototype.slice.call(ev.target.files||[]));
+        ev.target.value="";
+      });
+    });
+    $("d-"+st.key).addEventListener("input",function(){renderThumbs(st);});
+  });
+}
+function openForm(record){
+  state.editing=record||null;
+  state.existing={before:record?beforeIds(record):[],
+    during:record?stagePhotoId(record,"during"):"",
+    after:record?stagePhotoId(record,"after"):""};
+  state.pending={before:[],during:null,after:null};
+  $("formTitle").textContent=record?("編輯缺失 "+record.id):"新增缺失";
+  $("formError").textContent="";
+  $("rProject").value=PROJECT;
+  $("rContractor").value=CONTRACTOR;
+  fillSelect($("rBuilding"),optionsWithValue(BUILDINGS,record&&record.building),false);
+  fillSelect($("rFloor"),optionsWithValue(FLOORS,record&&record.floor),false);
+  fillSelect($("rKind"),optionsWithValue(KINDS,record&&record.kind),false);
+  if(record){
+    $("rBuilding").value=record.building||BUILDINGS[0];
+    $("rFloor").value=record.floor||"無";
+    $("rKind").value=record.kind||KINDS[0];
+  }
+  $("rLocation").value=record?(record.location||""):"";
+  $("rStatus").value=record?(record.status||"待改善"):"待改善";
+  $("rDue").value=record?(record.due||""):"";
+  buildStageForms();
+  STAGES.forEach(function(st){
+    $("d-"+st.key).value=record?stageDate(record,st):(st.key==="before"?todayStr():"");
+    $("n-"+st.key).value=record?stageNotes(record,st):"";
+    renderThumbs(st);
+  });
+  var canEdit=record?perm("edit"):perm("create");
+  $("saveBtn").classList.toggle("hidden",!canEdit);
+  $("deleteBtn").classList.toggle("hidden",!(record&&perm("delete")));
+  show("formView");
+}
+$("newBtn").addEventListener("click",function(){openForm(null);});
+$("backBtn").addEventListener("click",function(){show("appView");});
+$("cancelBtn").addEventListener("click",function(){show("appView");});
+
+function readFileDataUrl(file){
+  return new Promise(function(resolve,reject){
+    var fr=new FileReader();
+    fr.onload=function(){resolve(fr.result);};
+    fr.onerror=function(){reject(new Error("照片讀取失敗"));};
+    fr.readAsDataURL(file);
+  });
+}
+function toJpegIfNeeded(file,dataUrl){
+  if(/^data:image\/(jpeg|png|webp);/.test(dataUrl)) return Promise.resolve(dataUrl);
+  return loadImage(dataUrl).then(function(img){
+    var c=document.createElement("canvas");
+    c.width=img.naturalWidth; c.height=img.naturalHeight;
+    c.getContext("2d").drawImage(img,0,0);
+    return c.toDataURL("image/jpeg",0.92);
+  }).catch(function(){ return dataUrl; });
+}
+function addPendingFiles(st,files){
+  if(!files.length) return;
+  Promise.all(files.map(function(f){
+    return readFileDataUrl(f).then(function(url){return toJpegIfNeeded(f,url);})
+      .then(function(url){return {name:f.name||(st.key+".jpg"),
+        type:(url.match(/^data:([^;]+);/)||[])[1]||f.type||"image/jpeg",dataUrl:url};});
+  })).then(function(items){
+    if(st.multi) state.pending.before=state.pending.before.concat(items).slice(0,10);
+    else state.pending[st.key]=items[0];
+    renderThumbs(st);
+  }).catch(function(e){ $("formError").textContent=e.message; });
+}
+function thumbHtml(src,stamp,cap,delAttr){
+  return '<div class="thumb"><img alt="照片" src="'+src+'">'+
+    (stamp?'<span class="stamp">'+esc(stamp)+"</span>":"")+
+    '<button type="button" class="del" '+delAttr+'>移除</button>'+
+    '<div class="cap">'+esc(cap)+"</div></div>";
+}
+function renderThumbs(st){
+  var box=$("thumbs-"+st.key); if(!box) return;
+  var stamp=stampDate($("d-"+st.key).value);
+  var html="";
+  var existingIds=st.multi?state.existing.before:
+    (state.existing[st.key]?[state.existing[st.key]]:[]);
+  existingIds.forEach(function(id,i){
+    var src=state.thumbCache[id]||"";
+    html+=thumbHtml(src,stamp,"已儲存照片", 'data-del-existing="'+st.key+":"+i+'"');
+  });
+  var pend=st.multi?state.pending.before:(state.pending[st.key]?[state.pending[st.key]]:[]);
+  pend.forEach(function(p,i){
+    html+=thumbHtml(p.dataUrl,stamp,"待上傳："+p.name,'data-del-pending="'+st.key+":"+i+'"');
+  });
+  box.innerHTML=html||'<span class="who">尚未加入照片</span>';
+  box.querySelectorAll("[data-del-existing]").forEach(function(b){
+    b.addEventListener("click",function(){
+      var parts=b.getAttribute("data-del-existing").split(":");
+      if(st.multi) state.existing.before.splice(Number(parts[1]),1);
+      else state.existing[st.key]="";
+      renderThumbs(st);
+    });
+  });
+  box.querySelectorAll("[data-del-pending]").forEach(function(b){
+    b.addEventListener("click",function(){
+      var parts=b.getAttribute("data-del-pending").split(":");
+      if(st.multi) state.pending.before.splice(Number(parts[1]),1);
+      else state.pending[st.key]=null;
+      renderThumbs(st);
+    });
+  });
+  existingIds.forEach(function(id){
+    if(state.thumbCache[id]) return;
+    api("thumb",{id:id},60000).then(function(result){
+      var url=imageDataUrl(result);
+      if(url){ state.thumbCache[id]=url; renderThumbs(st); }
+    }).catch(function(){
+      api("image",{id:id},90000).then(function(result){
+        var url=imageDataUrl(result);
+        if(url){ state.thumbCache[id]=url; renderThumbs(st); }
+      }).catch(function(){});
+    });
+  });
+}
+
+/* ---------- 儲存：先存文字，照片背景上傳 ---------- */
+function collectRecord(){
+  var base=state.editing?Object.assign({},state.editing):{};
+  delete base.beforePhotos; delete base.beforePhoto;
+  delete base.afterPhoto; delete base.during;
+  var r=Object.assign(base,{
+    project:PROJECT, contractor:CONTRACTOR,
+    building:$("rBuilding").value, floor:$("rFloor").value,
+    location:$("rLocation").value.trim(), kind:$("rKind").value,
+    status:$("rStatus").value, due:$("rDue").value,
+    beforeDate:$("d-before").value, beforeNotes:$("n-before").value.trim(),
+    duringDate:$("d-during").value, duringNotes:$("n-during").value.trim(),
+    afterDate:$("d-after").value, afterNotes:$("n-after").value.trim(),
+    photos:state.existing.before.slice(),
+    duringPhoto:state.existing.during||"",
+    after:state.existing.after||""
+  });
+  r.date=r.beforeDate; r.description=r.beforeNotes;
+  r.fixed=r.afterDate; r.notes=r.afterNotes;
+  if(!state.editing){ delete r.id; delete r.version; }
+  return r;
+}
+function collectUploads(){
+  var ups=[];
+  state.pending.before.forEach(function(p){
+    ups.push({stage:"before",name:p.name,type:p.type,mimeType:p.type,dataUrl:p.dataUrl});});
+  ["during","after"].forEach(function(k){
+    var p=state.pending[k];
+    if(p) ups.push({stage:k,name:p.name,type:p.type,mimeType:p.type,dataUrl:p.dataUrl});
+  });
+  return ups;
+}
+function normalizeSaveResult(result,fallback){
+  if(typeof result==="string") return {id:result,version:fallback.version,record:null};
+  if(result && result.record) return {id:result.record.id,version:result.record.version,record:result.record};
+  if(result && result.id) return {id:result.id,version:result.version,record:result};
+  return {id:fallback.id,version:fallback.version,record:null};
+}
+$("recordForm").addEventListener("submit",function(ev){
+  ev.preventDefault();
+  var err=$("formError"); err.textContent="";
+  if(!$("rLocation").value.trim()){err.textContent="請輸入缺失位置";return;}
+  if(!$("d-before").value){err.textContent="請輸入改善前日期";return;}
+  if(!$("n-before").value.trim()){err.textContent="請輸入改善前內容";return;}
+  var record=collectRecord();
+  var uploads=collectUploads();
+  var btn=$("saveBtn"); btn.disabled=true; btn.textContent="儲存文字中…";
+  var payload=Object.assign({},record,{uploads:[]});
+  api("save",payload,90000).then(function(result){
+    var saved=normalizeSaveResult(result,record);
+    record.id=saved.id;
+    if(saved.version!==undefined && saved.version!==null) record.version=saved.version;
+    if(saved.record) record=Object.assign({},record,saved.record);
+    show("appView");
+    if(uploads.length){
+      toast("文字已儲存，照片背景上傳中…",4500);
+      startBackgroundUpload(record,uploads,saved.version===undefined||saved.version===null);
+    }else{
+      toast("已儲存");
+      refreshList();
+    }
+  }).catch(function(e){ err.textContent=e.message; })
+  .finally(function(){ btn.disabled=false; btn.textContent="儲存紀錄"; });
+});
+function setUploadBanner(msg,showRetry){
+  $("uploadMsg").textContent=msg;
+  $("uploadRetryBtn").classList.toggle("hidden",!showRetry);
+  $("uploadBanner").classList.toggle("hidden",!msg);
+}
+function startBackgroundUpload(record,uploads,needVersion){
+  state.uploadJob={record:record,uploads:uploads,needVersion:needVersion};
+  runBackgroundUpload();
+}
+function runBackgroundUpload(){
+  var job=state.uploadJob; if(!job) return;
+  setUploadBanner("照片上傳中（"+job.uploads.length+" 張）…",false);
+  var prepare=Promise.resolve();
+  if(job.needVersion){
+    prepare=api("list",{},90000).then(function(result){
+      var found=asArray(result,"records").find(function(r){return String(r.id)===String(job.record.id);});
+      if(found) job.record=Object.assign({},job.record,found);
+    });
+  }
+  prepare.then(function(){
+    var payload=Object.assign({},job.record,{uploads:job.uploads});
+    return api("save",payload,300000);
+  }).then(function(){
+    state.uploadJob=null;
+    setUploadBanner("",false);
+    toast("照片上傳完成");
+    refreshList();
+  }).catch(function(e){
+    setUploadBanner("照片上傳失敗："+e.message,true);
+  });
+}
+$("uploadRetryBtn").addEventListener("click",runBackgroundUpload);
+
+$("deleteBtn").addEventListener("click",function(){
+  var r=state.editing; if(!r) return;
+  confirmModal("確定刪除這筆缺失？","刪除後無法復原。",function(){
+    api("delete",{id:r.id,version:r.version},60000).then(function(){
+      delete state.selected[r.id];
+      toast("已刪除");
+      show("appView"); refreshList();
+    }).catch(function(e){ $("formError").textContent=e.message; });
+  });
+});
+
+/* ---------- 通用 modal ---------- */
+function closeModal(){$("modalRoot").innerHTML="";}
+function confirmModal(title,body,onOk){
+  $("modalRoot").innerHTML='<div class="overlay"><div class="modal" role="dialog" aria-modal="true">'+
+    "<h2>"+esc(title)+"</h2><p>"+esc(body)+'</p><div class="row">'+
+    '<button type="button" id="mCancel">取消</button>'+
+    '<button type="button" id="mOk" class="btn-danger">確定</button></div></div></div>';
+  $("mCancel").addEventListener("click",closeModal);
+  $("mOk").addEventListener("click",function(){closeModal();onOk();});
+}
+
+/* ---------- CSV / 列印清單 ---------- */
+function downloadBlob(blob,name){
+  var a=document.createElement("a");
+  a.href=URL.createObjectURL(blob); a.download=name;
+  document.body.appendChild(a); a.click();
+  setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},4000);
+}
+$("csvBtn").addEventListener("click",function(){
+  var rows=state.filtered;
+  if(!rows.length){toast("沒有可輸出的資料");return;}
+  var head=["編號","工程名稱","建築物別","樓層別","缺失位置","缺失類別","狀態","承攬商","改善期限",
+    "改善前日期","改善前內容","改善中日期","改善中內容","改善後日期","改善後內容"];
+  var q=function(v){return '"'+String(v==null?"":v).replace(/"/g,'""')+'"';};
+  var lines=[head.map(q).join(",")].concat(rows.map(function(r){
+    return [r.id,r.project,r.building,r.floor,r.location,r.kind,r.status,r.contractor,r.due,
+      stageDate(r,STAGES[0]),stageNotes(r,STAGES[0]),
+      stageDate(r,STAGES[1]),stageNotes(r,STAGES[1]),
+      stageDate(r,STAGES[2]),stageNotes(r,STAGES[2])].map(q).join(",");
+  }));
+  downloadBlob(new Blob(["\ufeff"+lines.join("\r\n")],{type:"text/csv;charset=utf-8"}),
+    "永興開閉所缺失清單.csv");
+});
+$("printListBtn").addEventListener("click",function(){
+  var rows=state.filtered;
+  if(!rows.length){toast("沒有可列印的資料");return;}
+  var table="<h2>永興開閉所新建工程　施工缺失清單</h2><table><thead><tr>"+
+    "<th>編號</th><th>建築物別</th><th>樓層別</th><th>缺失位置</th><th>類別</th><th>狀態</th><th>改善前內容</th></tr></thead><tbody>"+
+    rows.map(function(r){return "<tr><td>"+esc(r.id)+"</td><td>"+esc(r.building)+"</td><td>"+
+      esc(r.floor)+"</td><td>"+esc(r.location)+"</td><td>"+esc(r.kind)+"</td><td>"+
+      esc(r.status)+"</td><td>"+esc(stageNotes(r,STAGES[0]))+"</td></tr>";}).join("")+
+    "</tbody></table>";
+  $("printArea").innerHTML=table;
+  state.previewCanvases=[];
+  $("previewPages").innerHTML='<div style="background:#fff;color:#000;max-width:1000px;'+
+    'margin:0 auto;padding:20px;overflow-x:auto">'+table+"</div>";
+  $("previewPdfBtn").classList.add("hidden");
+  $("previewOverlay").classList.remove("hidden");
+});
+
+/* ---------- 帳號管理 ---------- */
+function buildPermChecks(){
+  $("aPerms").innerHTML=Object.keys(PERM_LABELS).map(function(k){
+    return '<label class="checkline"><input type="checkbox" id="perm-'+k+'">'+PERM_LABELS[k]+"</label>";
+  }).join("");
+}
+buildPermChecks();
+$("accountsBtn").addEventListener("click",function(){
+  show("accountsView"); loadAccounts();
+});
+$("acctBackBtn").addEventListener("click",function(){show("appView");});
+function loadAccounts(){
+  api("accounts",{},60000).then(function(result){
+    state.accounts=asArray(result,"accounts");
+    $("accountList").innerHTML=state.accounts.length?state.accounts.map(function(u,i){
+      var ps=Object.keys(PERM_LABELS).filter(function(k){return u.permissions&&u.permissions[k];})
+        .map(function(k){return PERM_LABELS[k];}).join("、");
+      return '<div class="acct-row" data-acct="'+i+'"><div class="grow"><strong>'+
+        esc(u.account)+" "+esc(u.name)+"</strong>（"+esc(u.role)+"）"+
+        (u.active===false||u.active==="0"?"　已停用":"")+
+        '<div class="who">'+esc(u.organization||"")+"｜"+esc(ps)+"</div></div>"+
+        "<span>編輯 ›</span></div>";
+    }).join(""):'<div class="empty">尚無帳號</div>';
+    $("accountList").querySelectorAll("[data-acct]").forEach(function(el){
+      el.addEventListener("click",function(){
+        fillAccountForm(state.accounts[Number(el.getAttribute("data-acct"))]);
+      });
+    });
+  }).catch(function(e){ $("accountError").textContent=e.message; });
+}
+function fillAccountForm(u){
+  $("aAccount").value=u.account||""; $("aAccount").readOnly=true;
+  $("aName").value=u.name||""; $("aRole").value=u.role||"唯讀";
+  $("aOrg").value=u.organization||""; $("aPassword").value="";
+  $("aActive").value=(u.active===false||u.active==="0")?"0":"1";
+  $("aNotes").value=u.notes||"";
+  Object.keys(PERM_LABELS).forEach(function(k){
+    $("perm-"+k).checked=!!(u.permissions&&u.permissions[k]);});
+  window.scrollTo(0,0);
+}
+function clearAccountForm(){
+  $("accountForm").reset(); $("aAccount").readOnly=false;
+  $("accountError").textContent="";
+}
+$("accountClearBtn").addEventListener("click",clearAccountForm);
+$("accountForm").addEventListener("submit",function(ev){
+  ev.preventDefault();
+  var permissions={};
+  Object.keys(PERM_LABELS).forEach(function(k){permissions[k]=$("perm-"+k).checked;});
+  var payload={
+    account:$("aAccount").value.trim(), name:$("aName").value.trim(),
+    role:$("aRole").value, organization:$("aOrg").value.trim(),
+    password:$("aPassword").value, active:$("aActive").value==="1",
+    notes:$("aNotes").value.trim(), permissions:permissions
+  };
+  if($("aAccount").readOnly) payload.originalAccount=payload.account;
+  api("saveAccount",payload,60000).then(function(){
+    toast("帳號已儲存"); clearAccountForm(); loadAccounts();
+  }).catch(function(e){ $("accountError").textContent=e.message; });
+});
+
+/* ---------- 改善照片表輸出 ---------- */
+function loadImage(src){
+  return new Promise(function(resolve,reject){
+    var img=new Image();
+    img.onload=function(){resolve(img);};
+    img.onerror=function(){reject(new Error("照片載入失敗"));};
+    img.src=src;
+  });
+}
+function fetchStageImage(record,st){
+  var id=stagePhotoId(record,st.key);
+  if(!id) return Promise.resolve(null);
+  if(state.imageCache[id]) return loadImage(state.imageCache[id]).catch(function(){return null;});
+  return api("image",{id:id},120000).then(function(result){
+    var url=imageDataUrl(result);
+    if(!url) return null;
+    state.imageCache[id]=url;
+    return loadImage(url);
+  }).catch(function(){ return null; });
+}
+var exportKind="pdf";
+function askExport(kind){
+  var rows=selectedRecords();
+  if(!rows.length){ toast("請先勾選要輸出的資料",4000); return; }
+  exportKind=kind;
+  var title=kind==="pdf"?"輸出 PDF":kind==="word"?"輸出 Word":"改善照片表列印預覽";
+  $("modalRoot").innerHTML='<div class="overlay"><div class="modal" role="dialog" aria-modal="true">'+
+    "<h2>"+title+"（"+rows.length+" 筆）</h2>"+
+    '<label class="checkline"><input type="checkbox" id="useAttach" checked>加入附件編號</label>'+
+    '<div class="field"><label class="flabel" for="attachPrefix">附件編號前綴</label>'+
+    '<input id="attachPrefix" type="text" value="附件"></div>'+
+    '<p class="who" id="attachPreview"></p>'+
+    '<div class="row"><button type="button" id="mCancel">取消</button>'+
+    '<button type="button" id="mOk" class="btn-primary">開始輸出</button></div></div></div>';
+  function sync(){
+    var use=$("useAttach").checked;
+    $("attachPrefix").disabled=!use;
+    $("attachPreview").textContent=use?
+      ("右上角直書紅字顯示："+($("attachPrefix").value||"附件")+"1、"+
+       ($("attachPrefix").value||"附件")+"2…（每次從 1 開始）"):"不顯示附件編號";
+  }
+  $("useAttach").addEventListener("change",sync);
+  $("attachPrefix").addEventListener("input",sync);
+  sync();
+  $("mCancel").addEventListener("click",closeModal);
+  $("mOk").addEventListener("click",function(){
+    var prefix=$("useAttach").checked?($("attachPrefix").value.trim()||"附件"):null;
+    closeModal();
+    runExport(kind,rows,prefix);
+  });
+}
+$("pdfBtn").addEventListener("click",function(){askExport("pdf");});
+$("wordBtn").addEventListener("click",function(){askExport("word");});
+$("previewBtn").addEventListener("click",function(){askExport("preview");});
+
+function setExportBusy(busy){
+  ["pdfBtn","wordBtn","previewBtn"].forEach(function(id){$(id).disabled=busy;});
+}
+function runExport(kind,rows,prefix){
+  setExportBusy(true);
+  toast("載入照片並產生改善照片表中…",60000);
+  var jobs=rows.map(function(r){
+    return Promise.all(STAGES.map(function(st){return fetchStageImage(r,st);}))
+      .then(function(imgs){
+        return {record:r,images:{before:imgs[0],during:imgs[1],after:imgs[2]}};
+      });
+  });
+  Promise.all(jobs).then(function(items){
+    if(kind==="word"){
+      return makeDocx(items,prefix).then(function(blob){
+        downloadBlob(blob,"改善照片表.docx"); toast("Word 已下載");
+      });
+    }
+    var canvases=items.map(function(it,i){
+      return drawReportPage(it.record,i,it.images,prefix?(prefix+(i+1)):null);
+    });
+    if(kind==="preview"){
+      state.previewCanvases=canvases;
+      $("previewPages").innerHTML=canvases.map(function(c){
+        return '<img class="page-img" alt="改善照片表預覽" src="'+c.toDataURL("image/jpeg",0.9)+'">';
+      }).join("");
+      $("previewPdfBtn").classList.remove("hidden");
+      $("previewOverlay").classList.remove("hidden");
+      toast("預覽完成，共 "+canvases.length+" 頁");
+      return null;
+    }
+    return makePdf(canvases).then(function(blob){
+      downloadBlob(blob,"改善照片表.pdf"); toast("PDF 已下載");
+    });
+  }).catch(function(e){ toast("輸出失敗："+e.message,6000); })
+  .finally(function(){ setExportBusy(false); });
+}
+$("previewCloseBtn").addEventListener("click",function(){
+  $("previewOverlay").classList.add("hidden");
+});
+$("previewPdfBtn").addEventListener("click",function(){
+  if(!state.previewCanvases.length) return;
+  makePdf(state.previewCanvases).then(function(blob){
+    downloadBlob(blob,"改善照片表.pdf"); toast("PDF 已下載");
+  }).catch(function(e){toast("輸出失敗："+e.message,6000);});
+});
+
+
+/* A4 頁面繪製（200dpi，座標單位 mm） */
+var SERIF='"PMingLiU","MingLiU","Noto Serif TC","Songti TC",serif';
+var KAI='"DFKai-SB","KaiTi","BiauKai","Noto Serif TC",serif';
+function wrapText(ctx,text,maxW){
+  var lines=[],cur="";
+  String(text||"").split(/\n/).forEach(function(para){
+    cur="";
+    for(var i=0;i<para.length;i++){
+      var ch=para[i];
+      if(ctx.measureText(cur+ch).width>maxW && cur){lines.push(cur);cur=ch;}
+      else cur+=ch;
+    }
+    lines.push(cur);
+  });
+  return lines;
+}
+function drawStamp(ctx,x,y,w,h,text,px){
+  if(!text) return;
+  ctx.save();
+  ctx.font="900 "+px+"px "+SERIF;
+  ctx.textAlign="right"; ctx.textBaseline="bottom";
+  ctx.shadowColor="rgba(255,255,255,.9)"; ctx.shadowBlur=px*0.18;
+  ctx.fillStyle="#ff0000";
+  ctx.fillText(text,x+w-px*0.35,y+h-px*0.25);
+  ctx.restore();
+}
+function drawReportPage(record,index,images,attachLabel){
+  var S=200/25.4; // px per mm
+  var c=document.createElement("canvas");
+  c.width=Math.round(210*S); c.height=Math.round(297*S);
+  var ctx=c.getContext("2d");
+  var X=function(mm){return mm*S;};
+  ctx.fillStyle="#ffffff"; ctx.fillRect(0,0,c.width,c.height);
+  ctx.fillStyle="#000000"; ctx.strokeStyle="#000000";
+  if(attachLabel){
+    ctx.save();
+    ctx.font=X(14*25.4/72)+"px "+KAI; // 14pt
+    ctx.fillStyle="#ff0000"; ctx.textAlign="center"; ctx.textBaseline="top";
+    var cx=X(210-6-2.6), cy=X(5), step=X(5.4);
+    for(var i=0;i<attachLabel.length;i++) ctx.fillText(attachLabel[i],cx,cy+i*step);
+    ctx.restore();
+  }
+  ctx.fillStyle="#000000"; ctx.textAlign="center"; ctx.textBaseline="alphabetic";
+  ctx.font="700 "+X(22*25.4/72)+"px "+SERIF;
+  ctx.fillText("改善照片表",X(105),X(20));
+  ctx.font=X(13*25.4/72)+"px "+SERIF;
+  ctx.fillText("（改善前、中、後同一角度拍攝）",X(105),X(27));
+  ctx.textAlign="left";
+  ctx.fillText("工程名稱："+(record.project||PROJECT),X(16),X(34));
+  var tx=16,ty=36,tw=178,colW=[tw*0.08,tw*0.73,tw*0.19],rowH=72;
+  ctx.lineWidth=Math.max(1,X(0.25));
+  STAGES.forEach(function(st,ri){
+    var y=ty+ri*rowH, x=tx;
+    colW.forEach(function(w){
+      ctx.strokeRect(X(x),X(y),X(w),X(rowH)); x+=w;
+    });
+    // 左欄直書標籤
+    ctx.save();
+    ctx.font="700 "+X(14*25.4/72)+"px "+SERIF;
+    ctx.textAlign="center"; ctx.textBaseline="middle"; ctx.fillStyle="#000";
+    var label=st.label, ly=y+rowH/2-(label.length-1)*3.4;
+    for(var i=0;i<label.length;i++)
+      ctx.fillText(label[i],X(tx+colW[0]/2),X(ly+i*6.8));
+    ctx.restore();
+    // 中欄照片
+    var img=images[st.key];
+    var cellX=tx+colW[0], cellW=colW[1];
+    if(img && img.naturalWidth){
+      var pad=2, aw=cellW-pad*2, ah=rowH-pad*2;
+      var scale=Math.min(aw/img.naturalWidth,ah/img.naturalHeight);
+      var dw=img.naturalWidth*scale, dh=img.naturalHeight*scale;
+      var dx=cellX+(cellW-dw)/2, dy=y+(rowH-dh)/2;
+      ctx.drawImage(img,X(dx),X(dy),X(dw),X(dh));
+      drawStamp(ctx,X(dx),X(dy),X(dw),X(dh),
+        stampDate(stageDate(record,st)),Math.round(X(4.2)));
+    }else{
+      ctx.save(); ctx.font=X(12*25.4/72)+"px "+SERIF;
+      ctx.textAlign="center"; ctx.fillStyle="#666";
+      ctx.fillText("（無照片）",X(cellX+cellW/2),X(y+rowH/2)); ctx.restore();
+    }
+    // 右欄說明
+    ctx.save();
+    ctx.font=X(12*25.4/72)+"px "+SERIF;
+    ctx.textAlign="left"; ctx.textBaseline="top"; ctx.fillStyle="#000";
+    var nx=tx+colW[0]+colW[1]+2, nw=colW[2]-4, ny=y+2.5, lh=5.6;
+    var lines=["說明：",st.label,rocDate(stageDate(record,st))];
+    var content=stageNotes(record,st);
+    if(st.key==="before" && content) content=content+" (照片 "+(index+1)+")";
+    lines=lines.concat(wrapText(ctx,content,X(nw)));
+    lines.forEach(function(line,li){
+      if(ny+li*lh < y+rowH-4) ctx.fillText(line,X(nx),X(ny+li*lh));
+    });
+    ctx.restore();
+  });
+  ctx.font=X(11*25.4/72)+"px "+SERIF;
+  ctx.textAlign="center"; ctx.fillStyle="#000";
+  ctx.fillText("TSC-QP-07-23　F03　版次 1",X(105),X(285));
+  return c;
+}
+
+/* ---------- 最小 PDF（整頁 JPEG） ---------- */
+function canvasJpegBytes(canvas){
+  return new Promise(function(resolve,reject){
+    canvas.toBlob(function(blob){
+      if(!blob){reject(new Error("PDF 產生失敗"));return;}
+      blob.arrayBuffer().then(function(buf){resolve(new Uint8Array(buf));},reject);
+    },"image/jpeg",0.92);
+  });
+}
+function makePdf(canvases){
+  return Promise.all(canvases.map(canvasJpegBytes)).then(function(jpegs){
+    var enc=new TextEncoder(), parts=[], offsets=[], pos=0;
+    function push(data){
+      if(typeof data==="string") data=enc.encode(data);
+      parts.push(data); pos+=data.length;
+    }
+    function obj(n,body){
+      offsets[n]=pos;
+      push(n+" 0 obj\n"); push(body); push("\nendobj\n");
+    }
+    var pageW=595.28,pageH=841.89;
+    var nPages=jpegs.length;
+    var firstPageObj=3, objsPerPage=3;
+    var totalObjs=2+nPages*objsPerPage;
+    push("%PDF-1.4\n%\xe2\xe3\xcf\xd3\n");
+    obj(1,"<< /Type /Catalog /Pages 2 0 R >>");
+    var kids=jpegs.map(function(_,i){return (firstPageObj+i*objsPerPage)+" 0 R";}).join(" ");
+    obj(2,"<< /Type /Pages /Kids ["+kids+"] /Count "+nPages+" >>");
+    jpegs.forEach(function(jpeg,i){
+      var pageObj=firstPageObj+i*objsPerPage;
+      var contentObj=pageObj+1, imageObj=pageObj+2;
+      obj(pageObj,"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 "+pageW+" "+pageH+"] "+
+        "/Resources << /XObject << /Im"+i+" "+imageObj+" 0 R >> >> "+
+        "/Contents "+contentObj+" 0 R >>");
+      var stream="q "+pageW+" 0 0 "+pageH+" 0 0 cm /Im"+i+" Do Q";
+      obj(contentObj,"<< /Length "+stream.length+" >>\nstream\n"+stream+"\nendstream");
+      offsets[imageObj]=pos;
+      push(imageObj+" 0 obj\n<< /Type /XObject /Subtype /Image /Width "+canvases[i].width+
+        " /Height "+canvases[i].height+" /ColorSpace /DeviceRGB /BitsPerComponent 8 "+
+        "/Filter /DCTDecode /Length "+jpeg.length+" >>\nstream\n");
+      push(jpeg); push("\nendstream\nendobj\n");
+    });
+    var xrefPos=pos;
+    var xref="xref\n0 "+(totalObjs+1)+"\n0000000000 65535 f \n";
+    for(var n=1;n<=totalObjs;n++)
+      xref+=String(offsets[n]).padStart(10,"0")+" 00000 n \n";
+    push(xref+"trailer\n<< /Size "+(totalObjs+1)+" /Root 1 0 R >>\nstartxref\n"+xrefPos+"\n%%EOF");
+    return new Blob(parts,{type:"application/pdf"});
+  });
+}
+
+/* ---------- DOCX（ZIP stored + document.xml） ---------- */
+var CRC_TABLE=null;
+function crc32(bytes){
+  if(!CRC_TABLE){
+    CRC_TABLE=[];
+    for(var n=0;n<256;n++){var c=n;
+      for(var k=0;k<8;k++) c=(c&1)?(0xEDB88320^(c>>>1)):(c>>>1);
+      CRC_TABLE[n]=c>>>0;}
+  }
+  var crc=0xFFFFFFFF;
+  for(var i=0;i<bytes.length;i++) crc=CRC_TABLE[(crc^bytes[i])&0xFF]^(crc>>>8);
+  return (crc^0xFFFFFFFF)>>>0;
+}
+function zipStore(files){ // files: [{name, data:Uint8Array}]
+  var enc=new TextEncoder(), chunks=[], central=[], offset=0;
+  files.forEach(function(f){
+    var nameBytes=enc.encode(f.name), crc=crc32(f.data), size=f.data.length;
+    var local=new DataView(new ArrayBuffer(30));
+    local.setUint32(0,0x04034b50,true); local.setUint16(4,20,true);
+    local.setUint16(6,0x0800,true); // UTF-8 檔名
+    local.setUint16(8,0,true);      // stored
+    local.setUint16(10,0,true); local.setUint16(12,0x21,true);
+    local.setUint32(14,crc,true); local.setUint32(18,size,true); local.setUint32(22,size,true);
+    local.setUint16(26,nameBytes.length,true); local.setUint16(28,0,true);
+    chunks.push(new Uint8Array(local.buffer),nameBytes,f.data);
+    var cen=new DataView(new ArrayBuffer(46));
+    cen.setUint32(0,0x02014b50,true); cen.setUint16(4,20,true); cen.setUint16(6,20,true);
+    cen.setUint16(8,0x0800,true); cen.setUint16(10,0,true);
+    cen.setUint16(12,0,true); cen.setUint16(14,0x21,true);
+    cen.setUint32(16,crc,true); cen.setUint32(20,size,true); cen.setUint32(24,size,true);
+    cen.setUint16(28,nameBytes.length,true);
+    cen.setUint32(42,offset,true);
+    central.push(new Uint8Array(cen.buffer),nameBytes);
+    offset+=30+nameBytes.length+size;
+  });
+  var centralSize=central.reduce(function(s,c){return s+c.length;},0);
+  var end=new DataView(new ArrayBuffer(22));
+  end.setUint32(0,0x06054b50,true);
+  end.setUint16(8,files.length,true); end.setUint16(10,files.length,true);
+  end.setUint32(12,centralSize,true); end.setUint32(16,offset,true);
+  return new Blob(chunks.concat(central,[new Uint8Array(end.buffer)]),
+    {type:"application/vnd.openxmlformats-officedocument.wordprocessingml.document"});
+}
+function escXml(s){return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;")
+  .replace(/>/g,"&gt;").replace(/"/g,"&quot;");}
+function stampedJpeg(img,stampText){
+  var maxW=1400, scale=Math.min(1,maxW/img.naturalWidth);
+  var c=document.createElement("canvas");
+  c.width=Math.round(img.naturalWidth*scale); c.height=Math.round(img.naturalHeight*scale);
+  var ctx=c.getContext("2d");
+  ctx.drawImage(img,0,0,c.width,c.height);
+  drawStamp(ctx,0,0,c.width,c.height,stampText,Math.max(22,Math.round(c.width*0.045)));
+  var url=c.toDataURL("image/jpeg",0.9);
+  var bin=atob(url.split(",")[1]), bytes=new Uint8Array(bin.length);
+  for(var i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i);
+  return {bytes:bytes,w:c.width,h:c.height};
+}
+function docxRun(text,opts){
+  opts=opts||{};
+  var font=opts.font||"PMingLiU", sz=(opts.pt||12)*2;
+  return "<w:r><w:rPr><w:rFonts w:ascii=\""+font+"\" w:hAnsi=\""+font+
+    "\" w:eastAsia=\""+font+"\"/>"+(opts.bold?"<w:b/>":"")+
+    (opts.color?'<w:color w:val="'+opts.color+'"/>':"")+
+    '<w:sz w:val="'+sz+'"/><w:szCs w:val="'+sz+'"/></w:rPr>'+
+    '<w:t xml:space="preserve">'+escXml(text)+"</w:t></w:r>";
+}
+function docxPara(runs,align,spacingAfter){
+  return "<w:p><w:pPr>"+(align?'<w:jc w:val="'+align+'"/>':"")+
+    '<w:spacing w:after="'+(spacingAfter||0)+'"/></w:pPr>'+runs+"</w:p>";
+}
+function attachShapeXml(label){
+  // 浮動直書文字框：頁面右上角，上 0.5cm、右 0.6cm，不影響表格位置
+  var cx=7*36000, cy=32*36000;
+  var x=(210-6-7)*36000, y=5*36000;
+  var inner=docxPara(docxRun(label,{font:"DFKai-SB",pt:14,color:"FF0000"}),"center",0);
+  return "<w:p><w:r><mc:AlternateContent>"+
+    '<mc:Choice Requires="wps"><w:drawing>'+
+    '<wp:anchor simplePos="0" relativeHeight="251658240" behindDoc="0" locked="0" '+
+    'layoutInCell="1" allowOverlap="1">'+
+    '<wp:simplePos x="0" y="0"/>'+
+    '<wp:positionH relativeFrom="page"><wp:posOffset>'+x+"</wp:posOffset></wp:positionH>"+
+    '<wp:positionV relativeFrom="page"><wp:posOffset>'+y+"</wp:posOffset></wp:positionV>"+
+    '<wp:extent cx="'+cx+'" cy="'+cy+'"/><wp:effectExtent l="0" t="0" r="0" b="0"/>'+
+    "<wp:wrapNone/><wp:docPr id=\"900\" name=\"附件編號\"/><wp:cNvGraphicFramePr/>"+
+    '<a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">'+
+    "<wps:wsp><wps:cNvSpPr><a:spLocks noChangeAspect=\"1\"/></wps:cNvSpPr>"+
+    "<wps:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\""+cx+'" cy="'+cy+'"/></a:xfrm>'+
+    '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></wps:spPr>'+
+    '<wps:style><a:lnRef idx="0"><a:schemeClr val="accent1"/></a:lnRef>'+
+    '<a:fillRef idx="0"><a:schemeClr val="accent1"/></a:fillRef>'+
+    '<a:effectRef idx="0"><a:schemeClr val="accent1"/></a:effectRef>'+
+    '<a:fontRef idx="minor"><a:schemeClr val="lt1"/></a:fontRef></wps:style>'+
+    '<wps:txbx><w:txbxContent>'+inner+"</w:txbxContent></wps:txbx>"+
+    '<wps:bodyPr rot="0" vert="eaVert" wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" '+
+    'anchor="t" anchorCtr="0"><a:noAutofit/></wps:bodyPr>'+
+    "</wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice>"+
+    '<mc:Fallback><w:pict><v:shape id="attachShape" type="#_x0000_t202" '+
+    'style="position:absolute;margin-left:'+((210-6-7)/10)+'cm;margin-top:0.5cm;width:0.7cm;height:3.2cm;'+
+    'mso-position-horizontal-relative:page;mso-position-vertical-relative:page" filled="f" stroked="f">'+
+    '<v:textbox style="mso-direction-alt:auto;layout-flow:vertical"><w:txbxContent>'+inner+
+    "</w:txbxContent></v:textbox></v:shape></w:pict></mc:Fallback>"+
+    "</mc:AlternateContent></w:r></w:p>";
+}
+function docxImageXml(rid,imgW,imgH){
+  var maxWmm=124,maxHmm=66;
+  var scale=Math.min(maxWmm/imgW,maxHmm/imgH);
+  var cx=Math.round(imgW*scale*36000), cy=Math.round(imgH*scale*36000);
+  return "<w:p><w:pPr><w:jc w:val=\"center\"/></w:pPr><w:r><w:drawing>"+
+    '<wp:inline distT="0" distB="0" distL="0" distR="0">'+
+    '<wp:extent cx="'+cx+'" cy="'+cy+'"/><wp:effectExtent l="0" t="0" r="0" b="0"/>'+
+    '<wp:docPr id="'+rid.replace(/\D/g,"")+'" name="照片"/>'+
+    '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">'+
+    "<pic:pic><pic:nvPicPr><pic:cNvPr id=\"0\" name=\"photo.jpg\"/><pic:cNvPicPr/></pic:nvPicPr>"+
+    '<pic:blipFill><a:blip r:embed="'+rid+'"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>'+
+    '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+cx+'" cy="'+cy+'"/></a:xfrm>'+
+    '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>'+
+    "</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>";
+}
+function makeDocx(items,prefix){
+  var enc=new TextEncoder(), media=[], rels=[], ridSeq=0;
+  var body="";
+  items.forEach(function(it,index){
+    var r=it.record;
+    if(prefix) body+=attachShapeXml(prefix+(index+1));
+    body+=docxPara(docxRun("改善照片表",{pt:22,bold:true}),"center",60);
+    body+=docxPara(docxRun("（改善前、中、後同一角度拍攝）",{pt:13}),"center",120);
+    body+=docxPara(docxRun("工程名稱："+(r.project||PROJECT),{pt:13}),"left",120);
+    var colTw=[807,7367,1915];
+    body+="<w:tbl><w:tblPr><w:tblW w:w=\"10089\" w:type=\"dxa\"/>"+
+      '<w:tblBorders>'+["top","left","bottom","right","insideH","insideV"].map(function(b){
+        return "<w:"+b+' w:val="single" w:sz="6" w:space="0" w:color="000000"/>';}).join("")+
+      "</w:tblBorders><w:tblLayout w:type=\"fixed\"/></w:tblPr><w:tblGrid>"+
+      colTw.map(function(w){return '<w:gridCol w:w="'+w+'"/>';}).join("")+"</w:tblGrid>";
+    STAGES.forEach(function(st){
+      var img=it.images[st.key];
+      var imgXml;
+      if(img && img.naturalWidth){
+        var stamped=stampedJpeg(img,stampDate(stageDate(r,st)));
+        ridSeq++;
+        var rid="rId"+ridSeq, fname="media/image"+ridSeq+".jpg";
+        media.push({name:"word/"+fname,data:stamped.bytes});
+        rels.push('<Relationship Id="'+rid+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="'+fname+'"/>');
+        imgXml=docxImageXml(rid,stamped.w,stamped.h);
+      }else{
+        imgXml=docxPara(docxRun("（無照片）",{pt:12}),"center",0);
+      }
+      var content=stageNotes(r,st);
+      if(st.key==="before" && content) content=content+" (照片 "+(index+1)+")";
+      var noteXml=docxPara(docxRun("說明：",{pt:12}),"left",40)+
+        docxPara(docxRun(st.label,{pt:12}),"left",40)+
+        docxPara(docxRun(rocDate(stageDate(r,st)),{pt:12}),"left",40)+
+        content.split(/\n/).map(function(line){
+          return docxPara(docxRun(line,{pt:12}),"left",0);}).join("");
+      body+="<w:tr><w:trPr><w:trHeight w:val=\"4082\" w:hRule=\"atLeast\"/></w:trPr>"+
+        '<w:tc><w:tcPr><w:tcW w:w="'+colTw[0]+'" w:type="dxa"/>'+
+        '<w:vAlign w:val="center"/><w:textDirection w:val="tbRl"/></w:tcPr>'+
+        docxPara(docxRun(st.label,{pt:14,bold:true}),"center",0)+"</w:tc>"+
+        '<w:tc><w:tcPr><w:tcW w:w="'+colTw[1]+'" w:type="dxa"/>'+
+        '<w:vAlign w:val="center"/></w:tcPr>'+imgXml+"</w:tc>"+
+        '<w:tc><w:tcPr><w:tcW w:w="'+colTw[2]+'" w:type="dxa"/>'+
+        '<w:vAlign w:val="top"/></w:tcPr>'+noteXml+"</w:tc></w:tr>";
+    });
+    body+="</w:tbl>";
+    body+=docxPara(docxRun("TSC-QP-07-23　F03　版次 1",{pt:11}),"center",0);
+    if(index<items.length-1)
+      body+='<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
+  });
+  var documentXml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
+    '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '+
+    'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" '+
+    'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '+
+    'xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" '+
+    'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '+
+    'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="wps" '+
+    'xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" '+
+    'xmlns:v="urn:schemas-microsoft-com:vml"><w:body>'+body+
+    '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>'+
+    '<w:pgMar w:top="680" w:bottom="680" w:left="907" w:right="907" '+
+    'w:header="0" w:footer="0" w:gutter="0"/></w:sectPr></w:body></w:document>';
+  var contentTypes='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
+    '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'+
+    '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'+
+    '<Default Extension="xml" ContentType="application/xml"/>'+
+    '<Default Extension="jpg" ContentType="image/jpeg"/>'+
+    '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>';
+  var rootRels='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+
+    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>';
+  var docRels='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+
+    rels.join("")+"</Relationships>";
+  var files=[
+    {name:"[Content_Types].xml",data:enc.encode(contentTypes)},
+    {name:"_rels/.rels",data:enc.encode(rootRels)},
+    {name:"word/document.xml",data:enc.encode(documentXml)},
+    {name:"word/_rels/document.xml.rels",data:enc.encode(docRels)}
+  ].concat(media);
+  return Promise.resolve(zipStore(files));
+}
+</script>
+</body>
+</html>
