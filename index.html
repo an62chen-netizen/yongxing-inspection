@@ -428,26 +428,57 @@ function asArray(result,key){
 }
 function imageDataUrl(result){
   if(!result) return "";
-  if(typeof result==="string") return result;
-  if(result.dataUrl) return result.dataUrl;
-  if(result.url) return result.url;
+  if(typeof result==="string"){
+    if(result.indexOf("data:image/")===0 || /^https?:\/\//.test(result)) return result;
+    if(/^[A-Za-z0-9+/=]{200,}$/.test(result.trim()))
+      return "data:image/jpeg;base64,"+result.trim();
+    return "";
+  }
+  var direct=result.dataUrl||result.url||result.src||result.imageUrl||result.photoUrl;
+  if(typeof direct==="string" && direct) return direct;
   if(result.base64) return "data:"+(result.mimeType||result.type||"image/jpeg")+";base64,"+result.base64;
   if(result.data && typeof result.data==="string")
     return result.data.indexOf("data:")===0 ? result.data
       : "data:"+(result.mimeType||"image/jpeg")+";base64,"+result.data;
+  var nested=result.image||result.photo||result.file||result.result;
+  if(nested && nested!==result) return imageDataUrl(nested);
   return "";
 }
 
 /* ---------- 紀錄欄位對應 ---------- */
+function photoRef(v){
+  if(!v) return "";
+  if(typeof v==="string") return v;
+  if(typeof v==="object")
+    return v.id||v.fileId||v.photoId||v.dataUrl||v.url||v.src||"";
+  return "";
+}
+function photoList(v){
+  if(typeof v==="string"){
+    try{ v=JSON.parse(v); }catch(e){ v=v?[v]:[]; }
+  }
+  if(v && !Array.isArray(v) && typeof v==="object") v=[v];
+  return Array.isArray(v)?v.map(photoRef).filter(Boolean):[];
+}
 function beforeIds(r){
-  var v=r.photos||r.beforePhotos||r.beforePhoto||[];
-  if(typeof v==="string"){ try{v=JSON.parse(v);}catch(e){v=v?[v]:[];} }
-  return Array.isArray(v)?v.filter(Boolean):[];
+  var v=r.photos;
+  if(v && !Array.isArray(v) && typeof v==="object" && (v.before||v.during||v.after))
+    return photoList(v.before);
+  var list=photoList(v);
+  if(list.length) return list;
+  return photoList(r.beforePhotos||r.beforePhotoIds||r.beforePhoto||
+    r.beforeImages||r.beforeImage||r.photoIds||[]);
 }
 function stagePhotoId(r,key){
   if(key==="before") return beforeIds(r)[0]||"";
-  if(key==="during") return r.duringPhoto||r.during||"";
-  return r.after||r.afterPhoto||"";
+  var nested=(r.photos && typeof r.photos==="object" && !Array.isArray(r.photos))
+    ? photoList(r.photos[key])[0] : "";
+  if(nested) return nested;
+  if(key==="during")
+    return photoRef(r.duringPhoto||r.duringPhotoId||r.duringImage||
+      photoList(r.duringPhotos||r.duringImages)[0]||r.during||"");
+  return photoRef(r.after||r.afterPhoto||r.afterPhotoId||r.afterImage||
+    photoList(r.afterPhotos||r.afterImages)[0]||"");
 }
 function stageDate(r,st){return r[st.date]||(st.key==="before"?r.date:"")||(st.key==="after"?r.fixed:"")||"";}
 function stageNotes(r,st){
@@ -654,14 +685,25 @@ function readFileDataUrl(file){
     fr.readAsDataURL(file);
   });
 }
+/* 後端只接受 data:image/(jpeg|png|webp) 且 base64 長度上限約 280 萬字元，
+   原圖（iPhone 照片）會超過而存不進去；比照原系統縮至最長邊 1600px、JPEG。 */
 function toJpegIfNeeded(file,dataUrl){
-  if(/^data:image\/(jpeg|png|webp);/.test(dataUrl)) return Promise.resolve(dataUrl);
   return loadImage(dataUrl).then(function(img){
+    var scale=Math.min(1,1600/Math.max(img.naturalWidth,img.naturalHeight));
     var c=document.createElement("canvas");
-    c.width=img.naturalWidth; c.height=img.naturalHeight;
-    c.getContext("2d").drawImage(img,0,0);
-    return c.toDataURL("image/jpeg",0.92);
-  }).catch(function(){ return dataUrl; });
+    c.width=Math.max(1,Math.round(img.naturalWidth*scale));
+    c.height=Math.max(1,Math.round(img.naturalHeight*scale));
+    var ctx=c.getContext("2d");
+    ctx.fillStyle="#ffffff"; ctx.fillRect(0,0,c.width,c.height);
+    ctx.drawImage(img,0,0,c.width,c.height);
+    var out=c.toDataURL("image/jpeg",0.82);
+    if(out.length>2700000) out=c.toDataURL("image/jpeg",0.65);
+    return out;
+  }).catch(function(){
+    return /^data:image\/(jpeg|png|webp);base64,/.test(dataUrl) &&
+      dataUrl.length<=2700000 ? dataUrl
+      : Promise.reject(new Error("照片格式不支援，請換一張照片"));
+  });
 }
 function addPendingFiles(st,files){
   if(!files.length) return;
@@ -714,11 +756,12 @@ function renderThumbs(st){
   });
   existingIds.forEach(function(id){
     if(state.thumbCache[id]) return;
-    api("thumb",{id:id},60000).then(function(result){
+    api("thumb",{id:id,fileId:id,photoId:id},60000).then(function(result){
       var url=imageDataUrl(result);
       if(url){ state.thumbCache[id]=url; renderThumbs(st); }
+      else throw new Error("無縮圖");
     }).catch(function(){
-      api("image",{id:id},90000).then(function(result){
+      api("image",{id:id,fileId:id,photoId:id},90000).then(function(result){
         var url=imageDataUrl(result);
         if(url){ state.thumbCache[id]=url; renderThumbs(st); }
       }).catch(function(){});
@@ -765,15 +808,26 @@ function savePayload(record,uploads){
     input:copy
   });
 }
-function collectUploads(){
-  var ups=[];
-  state.pending.before.forEach(function(p){
-    ups.push({stage:"before",name:p.name,type:p.type,mimeType:p.type,dataUrl:p.dataUrl});});
-  ["during","after"].forEach(function(k){
-    var p=state.pending[k];
-    if(p) ups.push({stage:k,name:p.name,type:p.type,mimeType:p.type,dataUrl:p.dataUrl});
-  });
-  return ups;
+function collectPending(){
+  return {
+    before:state.pending.before.map(function(p){return p.dataUrl;}),
+    during:state.pending.during?state.pending.during.dataUrl:"",
+    after:state.pending.after?state.pending.after.dataUrl:""
+  };
+}
+function pendingCount(p){return p.before.length+(p.during?1:0)+(p.after?1:0);}
+/* 後端 save 只讀 photos（改善前，id 或 dataUrl 陣列）、duringPhoto、after
+   三個欄位，不讀 uploads；照片必須直接放進這些欄位才存得進去。 */
+function recordWithPhotos(record,pending){
+  var r=Object.assign({},record);
+  var existingIds=photoList(record.photos).filter(function(v){
+    return v.indexOf("data:")!==0;});
+  r.photos=existingIds.concat(pending.before).slice(0,10);
+  r.duringPhoto=pending.during||
+    (photoRef(record.duringPhoto).indexOf("data:")===0?"":photoRef(record.duringPhoto));
+  r.after=pending.after||
+    (photoRef(record.after).indexOf("data:")===0?"":photoRef(record.after));
+  return r;
 }
 function normalizeSaveResult(result,fallback){
   if(typeof result==="string") return {id:result,version:fallback.version,record:null};
@@ -788,7 +842,7 @@ $("recordForm").addEventListener("submit",function(ev){
   if(!$("d-before").value){err.textContent="請輸入改善前日期";return;}
   if(!$("n-before").value.trim()){err.textContent="請輸入改善前內容";return;}
   var record=collectRecord();
-  var uploads=collectUploads();
+  var pending=collectPending();
   var btn=$("saveBtn"); btn.disabled=true; btn.textContent="儲存文字中…";
   var payload=savePayload(record,[]);
   api("save",payload,90000).then(function(result){
@@ -797,9 +851,10 @@ $("recordForm").addEventListener("submit",function(ev){
     if(saved.version!==undefined && saved.version!==null) record.version=saved.version;
     if(saved.record) record=Object.assign({},record,saved.record);
     show("appView");
-    if(uploads.length){
+    if(pendingCount(pending)){
       toast("文字已儲存，照片背景上傳中…",4500);
-      startBackgroundUpload(record,uploads,saved.version===undefined||saved.version===null);
+      /* 後端 save 只回 id、版本已遞增，須重新讀清單取得最新 version 才能再存照片 */
+      startBackgroundUpload(record,pending,!saved.record);
     }else{
       toast("已儲存");
       refreshList();
@@ -812,22 +867,23 @@ function setUploadBanner(msg,showRetry){
   $("uploadRetryBtn").classList.toggle("hidden",!showRetry);
   $("uploadBanner").classList.toggle("hidden",!msg);
 }
-function startBackgroundUpload(record,uploads,needVersion){
-  state.uploadJob={record:record,uploads:uploads,needVersion:needVersion};
+function startBackgroundUpload(record,pending,needVersion){
+  state.uploadJob={record:record,pending:pending,needVersion:needVersion};
   runBackgroundUpload();
 }
 function runBackgroundUpload(){
   var job=state.uploadJob; if(!job) return;
-  setUploadBanner("照片上傳中（"+job.uploads.length+" 張）…",false);
+  setUploadBanner("照片上傳中（"+pendingCount(job.pending)+" 張）…",false);
   var prepare=Promise.resolve();
   if(job.needVersion){
     prepare=api("list",{},90000).then(function(result){
       var found=asArray(result,"records").find(function(r){return String(r.id)===String(job.record.id);});
       if(found) job.record=Object.assign({},job.record,found);
+      job.needVersion=false;
     });
   }
   prepare.then(function(){
-    var payload=savePayload(job.record,job.uploads);
+    var payload=savePayload(recordWithPhotos(job.record,job.pending),[]);
     return api("save",payload,300000);
   }).then(function(){
     state.uploadJob=null;
@@ -974,12 +1030,20 @@ function loadImage(src){
 function fetchStageImage(record,st){
   var id=stagePhotoId(record,st.key);
   if(!id) return Promise.resolve(null);
+  if(id.indexOf("data:image/")===0 || /^https?:\/\//.test(id))
+    return loadImage(id).catch(function(){return null;});
   if(state.imageCache[id]) return loadImage(state.imageCache[id]).catch(function(){return null;});
-  return api("image",{id:id},120000).then(function(result){
-    var url=imageDataUrl(result);
-    if(!url) return null;
-    state.imageCache[id]=url;
-    return loadImage(url);
+  var payload={id:id,fileId:id,photoId:id};
+  function tryAction(action){
+    return api(action,payload,120000).then(function(result){
+      var url=imageDataUrl(result);
+      if(!url) throw new Error("無照片資料");
+      state.imageCache[id]=url;
+      return loadImage(url);
+    });
+  }
+  return tryAction("image").catch(function(){
+    return tryAction("thumb");
   }).catch(function(){ return null; });
 }
 var exportKind="pdf";
@@ -1369,10 +1433,12 @@ function makeDocx(items,prefix){
         docxPara(docxRun(rocDate(stageDate(r,st)),{pt:12}),"left",40)+
         content.split(/\n/).map(function(line){
           return docxPara(docxRun(line,{pt:12}),"left",0);}).join("");
+      /* 左欄直書：逐字分段置中（textDirection 在部分 Word 預覽不生效） */
+      var labelXml=st.label.split("").map(function(ch){
+        return docxPara(docxRun(ch,{pt:14,bold:true}),"center",120);}).join("");
       body+="<w:tr><w:trPr><w:trHeight w:val=\"4082\" w:hRule=\"atLeast\"/></w:trPr>"+
         '<w:tc><w:tcPr><w:tcW w:w="'+colTw[0]+'" w:type="dxa"/>'+
-        '<w:vAlign w:val="center"/><w:textDirection w:val="tbRl"/></w:tcPr>'+
-        docxPara(docxRun(st.label,{pt:14,bold:true}),"center",0)+"</w:tc>"+
+        '<w:vAlign w:val="center"/></w:tcPr>'+labelXml+"</w:tc>"+
         '<w:tc><w:tcPr><w:tcW w:w="'+colTw[1]+'" w:type="dxa"/>'+
         '<w:vAlign w:val="center"/></w:tcPr>'+imgXml+"</w:tc>"+
         '<w:tc><w:tcPr><w:tcW w:w="'+colTw[2]+'" w:type="dxa"/>'+
