@@ -117,11 +117,6 @@ label.flabel{display:block;font-weight:700;margin:0 0 6px}
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(22px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
   background:#17242e;color:#fff;border-radius:12px;padding:13px 18px;font-weight:700;z-index:80;
   max-width:min(92vw,560px);text-align:center;box-shadow:var(--shadow)}
-#uploadBanner{position:fixed;left:12px;right:12px;bottom:calc(12px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
-  background:var(--card);border:2px solid var(--blue);border-radius:14px;padding:12px 14px;z-index:70;
-  display:flex;gap:10px;align-items:center;box-shadow:var(--shadow)}
-#uploadBanner .msg{flex:1;font-weight:700}
-@media(min-width:720px){#uploadBanner{left:auto;width:460px}}
 /* preview */
 #previewOverlay{position:fixed;inset:0;background:#3c4650;z-index:60;overflow:auto;padding:14px 10px 90px}
 #previewBar{position:fixed;left:0;right:0;bottom:0;background:var(--card);z-index:61;display:flex;gap:10px;
@@ -137,7 +132,7 @@ label.flabel{display:block;font-weight:700;margin:0 0 6px}
 @media(min-width:720px){.perms{grid-template-columns:repeat(3,1fr)}}
 @media print{
   body{background:#fff;padding:0}
-  #loginView,#appView,#formView,#accountsView,#toast,#uploadBanner,#previewOverlay,#previewBar,.overlay{display:none!important}
+  #loginView,#appView,#formView,#accountsView,#toast,#previewOverlay,#previewBar,.overlay{display:none!important}
   #printArea{display:block}
   #printArea img{width:100%;page-break-after:always}
   #printArea table{width:100%;border-collapse:collapse;font-size:12px}
@@ -273,8 +268,6 @@ label.flabel{display:block;font-weight:700;margin:0 0 6px}
 
 <div id="modalRoot"></div>
 <div id="toast" class="hidden" role="status"></div>
-<div id="uploadBanner" class="hidden"><span class="msg" id="uploadMsg"></span>
-  <button id="uploadRetryBtn" class="btn-primary hidden" type="button">重試上傳</button></div>
 
 <div id="previewOverlay" class="hidden">
   <div id="previewPages"></div>
@@ -289,7 +282,7 @@ label.flabel{display:block;font-weight:700;margin:0 0 6px}
 "use strict";
 /* 前端版本：每次更新前端時遞增，畫面（登入頁與清單頁）會顯示，
    方便確認瀏覽器載入的是不是最新版（避免快取舊版）。 */
-var APP_VERSION = "前端版本 v7（2026-12-15 16:39）";
+var APP_VERSION = "前端版本 v8（2026-12-15 16:48）";
 document.querySelectorAll(".appVersion").forEach(function(el){
   el.textContent=APP_VERSION;
 });
@@ -312,7 +305,7 @@ var state = {
   existing:{before:[],during:[],after:[]},  // 已存照片 meta [{id,name}]
   pending:{before:[],during:null,after:null}, // 待上傳 {name,type,dataUrl}
   thumbCache:{}, imageCache:{}, thumbErrors:{}, thumbLoading:{},
-  uploadJob:null, previewCanvases:[], accounts:[]
+  previewCanvases:[], accounts:[]
 };
 
 function $(id){return document.getElementById(id);}
@@ -693,8 +686,8 @@ function openForm(record){
   $("deleteBtn").classList.toggle("hidden",!(record&&perm("delete")));
   show("formView");
 }
-/* 開啟編輯前先重新讀清單，取得最新照片 meta（背景上傳剛完成時，
-   畫面上的舊紀錄可能還沒有照片，直接開啟會誤顯示無照片）。
+/* 開啟編輯前先重新讀清單，取得最新照片 meta（畫面上的舊紀錄
+   可能還沒有最新照片，直接開啟會誤顯示無照片）。
    重新讀取失敗時以畫面資料開啟，並顯示失敗原因。 */
 function openFormFresh(record){
   toast("載入最新資料中…",60000);
@@ -856,7 +849,7 @@ function renderThumbs(st){
   });
 }
 
-/* ---------- 儲存：先存文字，照片背景上傳 ---------- */
+/* ---------- 儲存：文字與照片一次儲存，存後驗證照片數量 ---------- */
 /* 後端 save payload（已確認格式）：
    {record:{...文字欄位,beforePhoto:[{id,name}],duringPhoto:[],afterPhoto:[],version},
     uploads:{before:[{name,mimeType,data:純base64}],during:[],after:[]}}
@@ -926,6 +919,37 @@ function normalizeSaveResult(result,fallback){
   if(result && result.id) return {id:result.id,version:result.version,record:result};
   return {id:fallback.id,version:fallback.version,record:null};
 }
+/* 預期照片數＝表單保留的已存 meta＋本次新上傳；驗證時與重新讀取的
+   清單中該筆紀錄的照片 meta 數量逐階段比對，不符即視為儲存失敗。 */
+function expectedPhotoCounts(record,uploads){
+  return {
+    before:stagePhotoMetas(record,"before").length+uploads.before.length,
+    during:stagePhotoMetas(record,"during").length+uploads.during.length,
+    after:stagePhotoMetas(record,"after").length+uploads.after.length
+  };
+}
+function actualPhotoCounts(record){
+  return {
+    before:stagePhotoMetas(record,"before").length,
+    during:stagePhotoMetas(record,"during").length,
+    after:stagePhotoMetas(record,"after").length
+  };
+}
+function photoCountsText(counts){
+  return STAGES.map(function(st){return st.label+" "+counts[st.key]+" 張";}).join("、");
+}
+/* 驗證不符時，把表單同步成清單中的實際紀錄（最新 id／version 與照片 meta），
+   並清除待上傳照片避免重複上傳；使用者重新加入缺少的照片後可再儲存。 */
+function syncFormToSavedRecord(fresh){
+  state.editing=fresh;
+  state.existing={before:stagePhotoMetas(fresh,"before"),
+    during:stagePhotoMetas(fresh,"during"),
+    after:stagePhotoMetas(fresh,"after")};
+  state.pending={before:[],during:null,after:null};
+  $("formTitle").textContent="編輯缺失 "+fresh.id;
+  $("deleteBtn").classList.toggle("hidden",!perm("delete"));
+  STAGES.forEach(function(st){renderThumbs(st);});
+}
 $("recordForm").addEventListener("submit",function(ev){
   ev.preventDefault();
   var err=$("formError"); err.textContent="";
@@ -934,61 +958,67 @@ $("recordForm").addEventListener("submit",function(ev){
   if(!$("n-before").value.trim()){err.textContent="請輸入改善前內容";return;}
   var record=collectRecord();
   var uploads=collectUploads();
-  var btn=$("saveBtn"); btn.disabled=true; btn.textContent="儲存文字中…";
-  /* 先存文字與已存照片 meta（uploads 空），新照片背景上傳 */
-  var payload=savePayload(record,emptyUploads());
-  api("save",payload,90000).then(function(result){
-    var saved=normalizeSaveResult(result,record);
-    if(saved.record) record=Object.assign({},record,saved.record);
-    if(saved.id!==undefined && saved.id!==null) record.id=saved.id;
-    if(saved.version!==undefined && saved.version!==null) record.version=saved.version;
-    show("appView");
-    if(pendingCount(uploads)){
-      toast("文字已儲存，照片背景上傳中…",4500);
-      /* save 未回傳完整 record 時版本可能已遞增，須重新讀清單取得最新
-         version 與照片 meta，才能再以 uploads 上傳新照片 */
-      startBackgroundUpload(record,uploads,!saved.record);
-    }else{
-      toast("已儲存");
-      refreshList();
+  var expected=expectedPhotoCounts(record,uploads);
+  var prevIds={};
+  state.records.forEach(function(r){prevIds[String(r.id)]=1;});
+  var btn=$("saveBtn"); btn.disabled=true;
+  btn.textContent=pendingCount(uploads)?"儲存中（文字與照片）…":"儲存中…";
+  var savedId=null, freshRecord=null, saveDone=false;
+  /* 文字與照片一次儲存：record 放文字＋已存 meta，照片本體放 uploads，
+     不再先存文字再分開上傳照片。 */
+  api("save",savePayload(record,uploads),pendingCount(uploads)?300000:90000)
+  .then(function(result){
+    saveDone=true;
+    savedId=normalizeSaveResult(result,record).id;
+    btn.textContent="驗證照片中…";
+    /* 儲存後重新讀清單，驗證照片 meta 數量；驗證通過前不顯示完成 */
+    return api("list",{},90000);
+  }).then(function(result){
+    state.records=asArray(result,"records");
+    renderList();
+    if(savedId===undefined||savedId===null||savedId===""){
+      /* 後端未回傳編號（新增時）：以清單中新增且位置／改善前日期相符的
+         唯一一筆認定，認定不了就顯示驗證失敗，不猜。 */
+      var freshOnes=state.records.filter(function(r){return !prevIds[String(r.id)];});
+      var matched=freshOnes.filter(function(r){
+        return (r.location||"")===record.location &&
+          stageDate(r,STAGES[0])===record.beforeDate;});
+      if(matched.length===1) savedId=matched[0].id;
+      else if(freshOnes.length===1) savedId=freshOnes[0].id;
     }
-  }).catch(function(e){ err.textContent=e.message; })
-  .finally(function(){ btn.disabled=false; btn.textContent="儲存紀錄"; });
-});
-function setUploadBanner(msg,showRetry){
-  $("uploadMsg").textContent=msg;
-  $("uploadRetryBtn").classList.toggle("hidden",!showRetry);
-  $("uploadBanner").classList.toggle("hidden",!msg);
-}
-function startBackgroundUpload(record,uploads,needVersion){
-  state.uploadJob={record:record,uploads:uploads,needVersion:needVersion};
-  runBackgroundUpload();
-}
-function runBackgroundUpload(){
-  var job=state.uploadJob; if(!job) return;
-  setUploadBanner("照片上傳中（"+pendingCount(job.uploads)+" 張）…",false);
-  var prepare=Promise.resolve();
-  if(job.needVersion){
-    prepare=api("list",{},90000).then(function(result){
-      var found=asArray(result,"records").find(function(r){return String(r.id)===String(job.record.id);});
-      if(found) job.record=Object.assign({},job.record,found);
-      job.needVersion=false;
-    });
-  }
-  prepare.then(function(){
-    /* 背景上傳：record 放文字＋已存 meta，照片本體放 uploads 純 base64 */
-    var payload=savePayload(job.record,job.uploads);
-    return api("save",payload,300000);
-  }).then(function(){
-    state.uploadJob=null;
-    setUploadBanner("",false);
-    toast("照片上傳完成");
-    refreshList();
+    var fresh=(savedId===undefined||savedId===null||savedId==="")?null:
+      state.records.find(function(r){return String(r.id)===String(savedId);});
+    if(!fresh)
+      throw new Error("重新讀取清單後找不到剛儲存的紀錄"+
+        ((savedId===undefined||savedId===null||savedId==="")
+          ?"（後端未回傳紀錄編號）":"（編號 "+savedId+"）")+
+        "，清單共 "+state.records.length+" 筆，無法確認照片是否存入");
+    freshRecord=fresh;
+    var actual=actualPhotoCounts(fresh);
+    var mismatches=STAGES.filter(function(st){
+      return actual[st.key]!==expected[st.key];})
+      .map(function(st){return st.label+"應有 "+expected[st.key]+
+        " 張、清單實際 "+actual[st.key]+" 張";});
+    if(mismatches.length)
+      throw new Error("照片數量不符："+mismatches.join("；")+
+        "（預期 "+photoCountsText(expected)+
+        "；清單實際 "+photoCountsText(actual)+"）");
+    show("appView");
+    toast("儲存完成，照片已驗證："+photoCountsText(actual),6000);
   }).catch(function(e){
-    setUploadBanner("照片上傳失敗："+e.message,true);
-  });
-}
-$("uploadRetryBtn").addEventListener("click",runBackgroundUpload);
+    if(!saveDone){
+      err.textContent="儲存失敗："+e.message;
+    }else if(freshRecord){
+      syncFormToSavedRecord(freshRecord);
+      err.textContent="儲存後驗證失敗："+e.message+
+        "。表單已更新為清單中的實際照片，待上傳照片已清除避免重複上傳，"+
+        "請重新加入缺少的照片後再儲存；確認照片齊全前請勿輸出。";
+    }else{
+      err.textContent="儲存後驗證失敗："+e.message+
+        "。文字與照片可能已儲存，請先返回清單確認，不要直接重複儲存。";
+    }
+  }).finally(function(){ btn.disabled=false; btn.textContent="儲存紀錄"; });
+});
 
 $("deleteBtn").addEventListener("click",function(){
   var r=state.editing; if(!r) return;
@@ -1235,8 +1265,8 @@ function exportWarnModal(title,lines){
 function runExport(kind,ids,prefix){
   setExportBusy(true);
   toast("重新讀取最新清單中…",60000);
-  /* 輸出前先重新讀清單：照片背景上傳完成後，畫面上的舊紀錄可能還沒有
-     最新照片 meta，直接用舊資料輸出就會變成無照片。 */
+  /* 輸出前先重新讀清單：畫面上的舊紀錄可能還沒有最新照片 meta，
+     直接用舊資料輸出就會變成無照片。 */
   api("list",{},90000).then(function(result){
     state.records=asArray(result,"records");
     var byId={}; state.records.forEach(function(r){byId[String(r.id)]=r;});
@@ -1281,8 +1311,7 @@ function runExport(kind,ids,prefix){
       warn=exportWarnModal("選取的紀錄都沒有照片資料",
         ["重新讀取最新清單後，選取的 "+items.length+" 筆紀錄都沒有照片資料（照片 meta 為空），"+
          "輸出將全部顯示「無照片」。",
-         "請確認照片已上傳完成；若剛上傳，請等「照片上傳完成」後再輸出，"+
-         "或重新加入照片儲存後再輸出。"]);
+         "請重新加入照片儲存，確認顯示「儲存完成，照片已驗證」後再輸出。"]);
     }
     var proceed=function(){
       if(kind==="word"){
