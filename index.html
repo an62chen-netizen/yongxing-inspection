@@ -51,6 +51,8 @@ label.flabel{display:block;font-weight:700;margin:0 0 6px}
 .topbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
 .topbar h1{font-size:21px;margin:0;flex:1 1 auto;line-height:1.35}
 .who{color:var(--muted);font-size:14px}
+.version{color:var(--muted);font-size:13px;white-space:nowrap}
+.login-box .version{display:block;margin:-14px 0 18px}
 .panel{background:var(--card);border-radius:14px;box-shadow:var(--shadow);padding:16px;margin-bottom:14px}
 .toolbar{display:flex;flex-wrap:wrap;gap:10px}
 .toolbar button{flex:1 1 118px}
@@ -93,6 +95,12 @@ label.flabel{display:block;font-weight:700;margin:0 0 6px}
 .thumb .del{position:absolute;top:6px;right:6px;min-height:36px;padding:4px 12px;border-radius:8px;
   background:rgba(20,20,20,.72);color:#fff;font-size:14px}
 .thumb .cap{font-size:13px;color:var(--muted);margin-top:4px;overflow-wrap:anywhere}
+.thumb .thumb-msg{aspect-ratio:4/3;border-radius:10px;background:var(--gray-btn);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;
+  padding:12px;text-align:center;color:var(--muted);font-weight:700;overflow-wrap:anywhere}
+.thumb .thumb-msg.is-error{color:var(--red)}
+.thumb .thumb-msg .detail{font-size:13px;font-weight:400;line-height:1.5}
+.thumb .thumb-msg button{min-height:40px;padding:6px 14px}
 .photo-btns{display:flex;gap:10px;flex-wrap:wrap}
 .photo-btns button{flex:1 1 140px}
 .form-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:20px}
@@ -145,6 +153,7 @@ label.flabel{display:block;font-weight:700;margin:0 0 6px}
   <div class="login-box">
     <h1>永興開閉所施工缺失管理系統</h1>
     <p class="sub">員工登入</p>
+    <span class="version appVersion"></span>
     <form id="loginForm">
       <div class="field"><label class="flabel" for="loginAccount">帳號（4 碼數字）</label>
         <input id="loginAccount" type="text" inputmode="numeric" autocomplete="username" maxlength="4" required></div>
@@ -160,6 +169,7 @@ label.flabel{display:block;font-weight:700;margin:0 0 6px}
 <section id="appView" class="wrap hidden">
   <div class="topbar">
     <h1>永興開閉所施工缺失管理系統</h1>
+    <span class="version appVersion"></span>
     <span class="who" id="who"></span>
     <button id="accountsBtn" class="hidden" type="button">帳號管理</button>
     <button id="logoutBtn" type="button">登出</button>
@@ -277,6 +287,12 @@ label.flabel{display:block;font-weight:700;margin:0 0 6px}
 
 <script>
 "use strict";
+/* 前端版本：每次更新前端時遞增，畫面（登入頁與清單頁）會顯示，
+   方便確認瀏覽器載入的是不是最新版（避免快取舊版）。 */
+var APP_VERSION = "前端版本 v7（2026-12-15 16:39）";
+document.querySelectorAll(".appVersion").forEach(function(el){
+  el.textContent=APP_VERSION;
+});
 var API_URL = "https://script.google.com/macros/s/AKfycbzqWJDxyjpX4x_VLXRpqa2ctjUWlA2Kd22-zct6Ve6MqjVXGapvfSmPrJHeapjcYxU/exec";
 var PROJECT = "永興開閉所新建工程";
 var CONTRACTOR = "安全營造有限公司";
@@ -295,7 +311,7 @@ var state = {
   editing:null,           // 原始紀錄（編輯時）或 null
   existing:{before:[],during:[],after:[]},  // 已存照片 meta [{id,name}]
   pending:{before:[],during:null,after:null}, // 待上傳 {name,type,dataUrl}
-  thumbCache:{}, imageCache:{},
+  thumbCache:{}, imageCache:{}, thumbErrors:{}, thumbLoading:{},
   uploadJob:null, previewCanvases:[], accounts:[]
 };
 
@@ -458,9 +474,9 @@ function photoMeta(v){
     return {id:s,name:""};
   }
   if(typeof v==="object"){
-    var id=v.id||v.fileId||v.photoId||"";
+    var id=v.id||v.fileId||v.fileID||v.driveId||v.photoId||"";
     if(!id || String(id).indexOf("data:")===0) return null;
-    return {id:String(id),name:v.name||v.fileName||""};
+    return {id:String(id),name:v.name||v.fileName||v.filename||v.title||""};
   }
   return null;
 }
@@ -595,7 +611,7 @@ function renderList(){
     el.addEventListener("click",function(ev){
       if(ev.target.closest(".pick")) return;
       var r=state.records.find(function(x){return String(x.id)===el.getAttribute("data-id");});
-      if(r) openForm(r);
+      if(r) openFormFresh(r);
     });
   });
 }
@@ -677,6 +693,27 @@ function openForm(record){
   $("deleteBtn").classList.toggle("hidden",!(record&&perm("delete")));
   show("formView");
 }
+/* 開啟編輯前先重新讀清單，取得最新照片 meta（背景上傳剛完成時，
+   畫面上的舊紀錄可能還沒有照片，直接開啟會誤顯示無照片）。
+   重新讀取失敗時以畫面資料開啟，並顯示失敗原因。 */
+function openFormFresh(record){
+  toast("載入最新資料中…",60000);
+  api("list",{},90000).then(function(result){
+    state.records=asArray(result,"records");
+    renderList();
+    var fresh=state.records.find(function(r){return String(r.id)===String(record.id);});
+    if(!fresh){
+      toast("重新讀取清單後找不到此筆紀錄，先以畫面資料開啟",6000);
+      openForm(record);
+      return;
+    }
+    toast("已載入最新資料",2000);
+    openForm(fresh);
+  }).catch(function(e){
+    toast("重新讀取最新資料失敗，先以畫面資料開啟："+e.message,8000);
+    openForm(record);
+  });
+}
 $("newBtn").addEventListener("click",function(){
   try{ openForm(null); }
   catch(e){ toast("開啟新增表單失敗："+e.message,6000); }
@@ -733,16 +770,59 @@ function thumbHtml(src,stamp,cap,delAttr){
     '<button type="button" class="del" '+delAttr+'>移除</button>'+
     '<div class="cap">'+esc(cap)+"</div></div>";
 }
+/* 已存照片縮圖：先 thumb 後 image；失敗原因存進 thumbErrors 顯示在畫面上，
+   不靜默留空白。同一 id 不重複同時抓取。 */
+function fetchThumb(id,st){
+  if(state.thumbCache[id] || state.thumbLoading[id]) return;
+  state.thumbLoading[id]=1;
+  delete state.thumbErrors[id];
+  function tryAction(action){
+    return api(action,{id:id},90000).then(function(result){
+      var url=imageDataUrl(result);
+      if(!url) throw new Error(describeResult(result)+"，其中沒有照片資料");
+      return url;
+    });
+  }
+  tryAction("thumb").catch(function(e1){
+    return tryAction("image").catch(function(e2){
+      throw new Error("thumb："+e1.message+"；image："+e2.message);
+    });
+  }).then(function(url){
+    state.thumbCache[id]=url;
+    delete state.thumbErrors[id];
+  }).catch(function(e){
+    state.thumbErrors[id]=e.message;
+  }).finally(function(){
+    delete state.thumbLoading[id];
+    renderThumbs(st);
+  });
+}
 function renderThumbs(st){
   var box=$("thumbs-"+st.key); if(!box) return;
   var stamp=stampDate($("d-"+st.key).value);
   var html="";
   var existingMetas=state.existing[st.key]||[];
-  var existingIds=existingMetas.map(function(m){return m.id;});
   existingMetas.forEach(function(m,i){
     var src=state.thumbCache[m.id]||"";
-    html+=thumbHtml(src,stamp,"已儲存照片"+(m.name?"："+m.name:""),
-      'data-del-existing="'+st.key+":"+i+'"');
+    var cap="已儲存照片"+(m.name?"："+m.name:"");
+    if(src){
+      html+=thumbHtml(src,stamp,cap,'data-del-existing="'+st.key+":"+i+'"');
+    }else if(state.thumbErrors[m.id]){
+      /* meta 有值但縮圖抓不到：顯示錯誤與照片名稱，不顯示無照片 */
+      html+='<div class="thumb"><div class="thumb-msg is-error">'+
+        "<span>照片載入失敗</span>"+
+        (m.name?'<span class="detail">'+esc(m.name)+"</span>":"")+
+        '<span class="detail">'+esc(state.thumbErrors[m.id])+"</span>"+
+        '<button type="button" data-retry-thumb="'+st.key+":"+i+'">重試載入</button></div>'+
+        '<button type="button" class="del" data-del-existing="'+st.key+":"+i+'">移除</button>'+
+        '<div class="cap">'+esc(cap)+"</div></div>";
+    }else{
+      html+='<div class="thumb"><div class="thumb-msg">'+
+        "<span>照片載入中…</span>"+
+        (m.name?'<span class="detail">'+esc(m.name)+"</span>":"")+"</div>"+
+        '<button type="button" class="del" data-del-existing="'+st.key+":"+i+'">移除</button>'+
+        '<div class="cap">'+esc(cap)+"</div></div>";
+    }
   });
   var pend=st.multi?state.pending.before:(state.pending[st.key]?[state.pending[st.key]]:[]);
   pend.forEach(function(p,i){
@@ -756,6 +836,13 @@ function renderThumbs(st){
       renderThumbs(st);
     });
   });
+  box.querySelectorAll("[data-retry-thumb]").forEach(function(b){
+    b.addEventListener("click",function(){
+      var parts=b.getAttribute("data-retry-thumb").split(":");
+      var m=(state.existing[st.key]||[])[Number(parts[1])];
+      if(m){ delete state.thumbErrors[m.id]; renderThumbs(st); fetchThumb(m.id,st); }
+    });
+  });
   box.querySelectorAll("[data-del-pending]").forEach(function(b){
     b.addEventListener("click",function(){
       var parts=b.getAttribute("data-del-pending").split(":");
@@ -764,19 +851,8 @@ function renderThumbs(st){
       renderThumbs(st);
     });
   });
-  existingIds.forEach(function(id){
-    if(state.thumbCache[id]) return;
-    /* image／thumb：payload 只放 {id}，回傳 dataUrl 字串 */
-    api("thumb",{id:id},60000).then(function(result){
-      var url=imageDataUrl(result);
-      if(url){ state.thumbCache[id]=url; renderThumbs(st); }
-      else throw new Error("無縮圖");
-    }).catch(function(){
-      api("image",{id:id},90000).then(function(result){
-        var url=imageDataUrl(result);
-        if(url){ state.thumbCache[id]=url; renderThumbs(st); }
-      }).catch(function(){});
-    });
+  existingMetas.forEach(function(m){
+    if(!state.thumbCache[m.id] && !state.thumbErrors[m.id]) fetchThumb(m.id,st);
   });
 }
 
@@ -1045,25 +1121,52 @@ function loadImage(src){
     img.src=src;
   });
 }
+/* 後端回傳看不懂時，把回傳形狀寫進錯誤訊息，方便判讀原因 */
+function describeResult(result){
+  if(result==null) return "後端回傳空值";
+  if(typeof result==="string")
+    return "後端回傳文字（長度 "+result.length+"，開頭："+result.slice(0,40)+"）";
+  if(Array.isArray(result)) return "後端回傳陣列（長度 "+result.length+"）";
+  if(typeof result==="object"){
+    var keys=Object.keys(result);
+    return "後端回傳物件（欄位："+(keys.length?keys.join("、"):"無")+"）";
+  }
+  return "後端回傳 "+typeof result;
+}
+/* 回傳 {img,error,hasPhoto}：清單沒有照片 meta 時 hasPhoto=false、error=null
+   （輸出顯示「無照片」）；有 meta 但抓圖失敗時 error 帶原因，
+   絕不靜默當成無照片。 */
 function fetchStageImage(record,st){
-  var id=stagePhotoId(record,st.key);
-  if(!id) return Promise.resolve(null);
+  var metas=stagePhotoMetas(record,st.key);
+  if(!metas.length) return Promise.resolve({img:null,error:null,hasPhoto:false});
+  var id=metas[0].id;
+  function ok(img){return {img:img,error:null,hasPhoto:true};}
+  function fail(msg){return {img:null,error:msg,hasPhoto:true};}
   if(id.indexOf("data:image/")===0 || /^https?:\/\//.test(id))
-    return loadImage(id).catch(function(){return null;});
-  if(state.imageCache[id]) return loadImage(state.imageCache[id]).catch(function(){return null;});
+    return loadImage(id).then(ok,function(){return fail("照片連結載入失敗");});
+  if(state.imageCache[id])
+    return loadImage(state.imageCache[id]).then(ok,function(){
+      delete state.imageCache[id];
+      return fail("已快取的照片資料無法顯示，請重新整理後再輸出");
+    });
   /* image／thumb：payload 只放 {id}（meta 陣列第一筆），回傳 dataUrl 字串 */
   var payload={id:id};
   function tryAction(action){
     return api(action,payload,120000).then(function(result){
       var url=imageDataUrl(result);
-      if(!url) throw new Error("無照片資料");
+      if(!url) throw new Error(describeResult(result)+"，其中沒有照片資料");
       state.imageCache[id]=url;
-      return loadImage(url);
+      return loadImage(url).catch(function(){
+        delete state.imageCache[id];
+        throw new Error("照片資料無法顯示（格式不支援或資料損壞）");
+      });
     });
   }
-  return tryAction("image").catch(function(){
-    return tryAction("thumb");
-  }).catch(function(){ return null; });
+  return tryAction("image").then(ok,function(e1){
+    return tryAction("thumb").then(ok,function(e2){
+      return fail("抓圖失敗（照片 id："+id+"）image："+e1.message+"；thumb："+e2.message);
+    });
+  });
 }
 var exportKind="pdf";
 /* 附件編號數字改全形（０-９），直書時數字直立不旋轉 */
@@ -1102,7 +1205,8 @@ function askExport(kind){
   $("mOk").addEventListener("click",function(){
     var prefix=$("useAttach").checked?($("attachPrefix").value.trim()||"附件"):null;
     closeModal();
-    runExport(kind,rows,prefix);
+    /* 只傳勾選的 id；runExport 會先重新讀清單，用最新照片 meta 輸出 */
+    runExport(kind,rows.map(function(r){return r.id;}),prefix);
   });
 }
 $("pdfBtn").addEventListener("click",function(){askExport("pdf");});
@@ -1112,38 +1216,106 @@ $("previewBtn").addEventListener("click",function(){askExport("preview");});
 function setExportBusy(busy){
   ["pdfBtn","wordBtn","previewBtn"].forEach(function(id){$(id).disabled=busy;});
 }
-function runExport(kind,rows,prefix){
-  setExportBusy(true);
-  toast("載入照片並產生改善照片表中…",60000);
-  var jobs=rows.map(function(r){
-    return Promise.all(STAGES.map(function(st){return fetchStageImage(r,st);}))
-      .then(function(imgs){
-        return {record:r,images:{before:imgs[0],during:imgs[1],after:imgs[2]}};
-      });
+/* 抓圖失敗／完全無照片時的確認視窗：列出原因，由使用者決定是否仍要輸出。
+   回傳 Promise<boolean>（true=仍要輸出，失敗格會印出錯誤原因）。 */
+function exportWarnModal(title,lines){
+  return new Promise(function(resolve){
+    $("modalRoot").innerHTML='<div class="overlay"><div class="modal" role="dialog" aria-modal="true">'+
+      "<h2>"+esc(title)+"</h2>"+
+      '<div style="max-height:46vh;overflow:auto">'+
+      lines.map(function(l){
+        return '<p class="err" style="min-height:0;margin:0 0 10px">'+esc(l)+"</p>";
+      }).join("")+"</div>"+
+      '<div class="row"><button type="button" id="mCancel">取消輸出</button>'+
+      '<button type="button" id="mOk" class="btn-primary">仍要輸出</button></div></div></div>';
+    $("mCancel").addEventListener("click",function(){closeModal();resolve(false);});
+    $("mOk").addEventListener("click",function(){closeModal();resolve(true);});
   });
-  Promise.all(jobs).then(function(items){
-    if(kind==="word"){
-      return makeDocx(items,prefix).then(function(blob){
-        downloadBlob(blob,"改善照片表.docx"); toast("Word 已下載");
+}
+function runExport(kind,ids,prefix){
+  setExportBusy(true);
+  toast("重新讀取最新清單中…",60000);
+  /* 輸出前先重新讀清單：照片背景上傳完成後，畫面上的舊紀錄可能還沒有
+     最新照片 meta，直接用舊資料輸出就會變成無照片。 */
+  api("list",{},90000).then(function(result){
+    state.records=asArray(result,"records");
+    var byId={}; state.records.forEach(function(r){byId[String(r.id)]=r;});
+    Object.keys(state.selected).forEach(function(id){
+      if(!byId[String(id)]) delete state.selected[id];});
+    renderList();
+    var rows=[],missing=[];
+    ids.forEach(function(id){
+      if(byId[String(id)]) rows.push(byId[String(id)]);
+      else missing.push(id);
+    });
+    if(missing.length)
+      throw new Error("重新讀取清單後找不到紀錄："+missing.join("、")+"，請重新整理後再輸出");
+    toast("載入照片並產生改善照片表中…",60000);
+    var jobs=rows.map(function(r){
+      return Promise.all(STAGES.map(function(st){return fetchStageImage(r,st);}))
+        .then(function(res){
+          var images={},errors={},hasPhoto={};
+          STAGES.forEach(function(st,i){
+            images[st.key]=res[i].img;
+            errors[st.key]=res[i].error;
+            hasPhoto[st.key]=res[i].hasPhoto;
+          });
+          return {record:r,images:images,errors:errors,hasPhoto:hasPhoto};
+        });
+    });
+    return Promise.all(jobs);
+  }).then(function(items){
+    var failures=[],loaded=0;
+    items.forEach(function(it){
+      STAGES.forEach(function(st){
+        if(it.images[st.key]) loaded++;
+        else if(it.errors[st.key])
+          failures.push(it.record.id+"｜"+st.label+"："+it.errors[st.key]);
       });
-    }
-    var canvases=items.map(function(it,i){
-      return drawReportPage(it.record,i,it.images,prefix?attachLabel(prefix,i):null);
     });
-    if(kind==="preview"){
-      state.previewCanvases=canvases;
-      $("previewPages").innerHTML=canvases.map(function(c){
-        return '<img class="page-img" alt="改善照片表預覽" src="'+c.toDataURL("image/jpeg",0.9)+'">';
-      }).join("");
-      $("previewPdfBtn").classList.remove("hidden");
-      $("previewOverlay").classList.remove("hidden");
-      toast("預覽完成，共 "+canvases.length+" 頁");
-      return null;
+    var warn=null;
+    if(failures.length){
+      warn=exportWarnModal("有 "+failures.length+" 張照片載入失敗",
+        failures.concat(["仍要輸出的話，失敗的格子會印出錯誤原因，不會顯示「無照片」。"]));
+    }else if(!loaded){
+      warn=exportWarnModal("選取的紀錄都沒有照片資料",
+        ["重新讀取最新清單後，選取的 "+items.length+" 筆紀錄都沒有照片資料（照片 meta 為空），"+
+         "輸出將全部顯示「無照片」。",
+         "請確認照片已上傳完成；若剛上傳，請等「照片上傳完成」後再輸出，"+
+         "或重新加入照片儲存後再輸出。"]);
     }
-    return makePdf(canvases).then(function(blob){
-      downloadBlob(blob,"改善照片表.pdf"); toast("PDF 已下載");
+    var proceed=function(){
+      if(kind==="word"){
+        return makeDocx(items,prefix).then(function(blob){
+          downloadBlob(blob,"改善照片表.docx");
+          toast("Word 已下載（載入照片 "+loaded+" 張）",5000);
+        });
+      }
+      var canvases=items.map(function(it,i){
+        return drawReportPage(it.record,i,it.images,
+          prefix?attachLabel(prefix,i):null,it.errors);
+      });
+      if(kind==="preview"){
+        state.previewCanvases=canvases;
+        $("previewPages").innerHTML=canvases.map(function(c){
+          return '<img class="page-img" alt="改善照片表預覽" src="'+c.toDataURL("image/jpeg",0.9)+'">';
+        }).join("");
+        $("previewPdfBtn").classList.remove("hidden");
+        $("previewOverlay").classList.remove("hidden");
+        toast("預覽完成，共 "+canvases.length+" 頁（載入照片 "+loaded+" 張）",5000);
+        return null;
+      }
+      return makePdf(canvases).then(function(blob){
+        downloadBlob(blob,"改善照片表.pdf");
+        toast("PDF 已下載（載入照片 "+loaded+" 張）",5000);
+      });
+    };
+    if(!warn) return proceed();
+    return warn.then(function(go){
+      if(!go){ toast("已取消輸出",4000); return null; }
+      return proceed();
     });
-  }).catch(function(e){ toast("輸出失敗："+e.message,6000); })
+  }).catch(function(e){ toast("輸出失敗："+e.message,8000); })
   .finally(function(){ setExportBusy(false); });
 }
 $("previewCloseBtn").addEventListener("click",function(){
@@ -1183,7 +1355,7 @@ function drawStamp(ctx,x,y,w,h,text,px){
   ctx.fillText(text,x+w-px*0.35,y+h-px*0.25);
   ctx.restore();
 }
-function drawReportPage(record,index,images,attachLabel){
+function drawReportPage(record,index,images,attachLabel,errors){
   var S=200/25.4; // px per mm
   var c=document.createElement("canvas");
   c.width=Math.round(210*S); c.height=Math.round(297*S);
@@ -1232,6 +1404,17 @@ function drawReportPage(record,index,images,attachLabel){
       ctx.drawImage(img,X(dx),X(dy),X(dw),X(dh));
       drawStamp(ctx,X(dx),X(dy),X(dw),X(dh),
         stampDate(stageDate(record,st)),Math.round(X(4.2)));
+    }else if(errors && errors[st.key]){
+      /* 有照片 meta 但抓圖失敗：印出錯誤原因，不靜默顯示無照片 */
+      ctx.save(); ctx.textAlign="center"; ctx.textBaseline="top";
+      ctx.font="700 "+X(12*25.4/72)+"px "+SERIF; ctx.fillStyle="#c81e1e";
+      ctx.fillText("（照片載入失敗）",X(cellX+cellW/2),X(y+rowH/2-14));
+      ctx.font=X(10*25.4/72)+"px "+SERIF;
+      var errLines=wrapText(ctx,errors[st.key],X(cellW-12)).slice(0,4);
+      errLines.forEach(function(line,li){
+        ctx.fillText(line,X(cellX+cellW/2),X(y+rowH/2-7+li*5.2));
+      });
+      ctx.restore();
     }else{
       ctx.save(); ctx.font=X(12*25.4/72)+"px "+SERIF;
       ctx.textAlign="center"; ctx.fillStyle="#666";
@@ -1465,6 +1648,10 @@ function makeDocx(items,prefix){
         media.push({name:"word/"+fname,data:stamped.bytes});
         rels.push('<Relationship Id="'+rid+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="'+fname+'"/>');
         imgXml=docxImageXml(rid,stamped.w,stamped.h);
+      }else if(it.errors && it.errors[st.key]){
+        /* 有照片 meta 但抓圖失敗：印出錯誤原因，不靜默顯示無照片 */
+        imgXml=docxPara(docxRun("（照片載入失敗）",{pt:12,bold:true,color:"C81E1E"}),"center",60)+
+          docxPara(docxRun(it.errors[st.key],{pt:10,color:"C81E1E"}),"center",0);
       }else{
         imgXml=docxPara(docxRun("（無照片）",{pt:12}),"center",0);
       }
