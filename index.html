@@ -46,6 +46,7 @@ label.flabel{display:block;font-weight:700;margin:0 0 6px}
 .login-box .sub{color:var(--muted);margin:0 0 22px}
 .field{margin-bottom:16px}
 .err{color:var(--red);font-weight:700;min-height:24px;margin:10px 0 0;white-space:pre-wrap}
+.notice{color:var(--amber);font-weight:700;line-height:1.6;margin:14px 0 0;white-space:pre-wrap}
 .w-full{width:100%}
 /* app */
 .topbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
@@ -223,6 +224,7 @@ label.flabel{display:block;font-weight:700;margin:0 0 6px}
       </div>
     </div>
     <div id="stages"></div>
+    <p class="notice hidden" id="formNotice" role="status"></p>
     <p class="err" id="formError" role="alert"></p>
     <div class="form-actions">
       <button id="saveBtn" class="btn-primary" type="submit">儲存紀錄</button>
@@ -282,7 +284,7 @@ label.flabel{display:block;font-weight:700;margin:0 0 6px}
 "use strict";
 /* 前端版本：每次更新前端時遞增，畫面（登入頁與清單頁）會顯示，
    方便確認瀏覽器載入的是不是最新版（避免快取舊版）。 */
-var APP_VERSION = "前端版本 v9（2026-12-15 17:00）";
+var APP_VERSION = "前端版本 v10（2026-12-15）";
 document.querySelectorAll(".appVersion").forEach(function(el){
   el.textContent=APP_VERSION;
 });
@@ -318,6 +320,31 @@ function rocDate(s){
   var m=String(s||"").match(/^(\d{4})-(\d{2})-(\d{2})/);
   if(!m) return s||"";
   return (Number(m[1])-1911)+"."+m[2]+"."+m[3];
+}
+/* ---------- 照片日期偵測 ----------
+   照片上傳前會經 Canvas 縮圖，EXIF 會被移除，所以必須在加入照片
+   當下先讀出照片日期，再用它修正該階段的缺失改善日期並存進紀錄。
+   偵測順序：EXIF 拍攝日期 → 檔名日期 → 檔案日期（lastModified）。 */
+function validDateStr(y,m,d){
+  y=Number(y); m=Number(m); d=Number(d);
+  if(!(y>=2000 && y<=2100 && m>=1 && m<=12 && d>=1 && d<=31)) return "";
+  var dt=new Date(y,m-1,d);
+  if(dt.getFullYear()!==y || dt.getMonth()!==m-1 || dt.getDate()!==d) return "";
+  /* 未來日期（超過明天）視為不可信，不用來修正 */
+  var limit=new Date(); limit.setDate(limit.getDate()+1); limit.setHours(23,59,59,999);
+  if(dt>limit) return "";
+  var p=function(n){return String(n).padStart(2,"0");};
+  return y+"-"+p(m)+"-"+p(d);
+}
+/* 檔名日期：20261215、2026-12-15、2026_12_15、IMG_20261215_143022，
+   以及民國年 115.12.15／115-12-15。 */
+function dateFromFilename(name){
+  var s=String(name||"");
+  var m=s.match(/(^|[^0-9])(20\d{2})[-_.]?([01]\d)[-_.]?([0-3]\d)(?![0-9])/);
+  if(m) return validDateStr(m[2],m[3],m[4]);
+  m=s.match(/(^|[^0-9])(1\d{2})[-_.]([01]\d)[-_.]([0-3]\d)(?![0-9])/);
+  if(m) return validDateStr(Number(m[2])+1911,m[3],m[4]);
+  return "";
 }
 var toastTimer=null;
 function toast(msg,ms){
@@ -662,6 +689,8 @@ function openForm(record){
   state.pending={before:[],during:null,after:null};
   $("formTitle").textContent=record?("編輯缺失 "+record.id):"新增缺失";
   $("formError").textContent="";
+  $("formNotice").textContent="";
+  $("formNotice").classList.add("hidden");
   $("rProject").value=PROJECT;
   $("rContractor").value=CONTRACTOR;
   fillSelect($("rBuilding"),optionsWithValue(BUILDINGS,record&&record.building),false);
@@ -679,8 +708,33 @@ function openForm(record){
   STAGES.forEach(function(st){
     $("d-"+st.key).value=record?stageDate(record,st):(st.key==="before"?todayStr():"");
     $("n-"+st.key).value=record?stageNotes(record,st):"";
-    renderThumbs(st);
   });
+  /* 已儲存照片的 EXIF 已在上傳縮圖時移除，只剩檔名可檢查：
+     檔名含日期且與該階段日期不同時，先在表單上修正，
+     使用者確認後按「儲存紀錄」才會寫回紀錄。 */
+  if(record){
+    var corrections=[];
+    STAGES.forEach(function(st){
+      var dates=(state.existing[st.key]||[])
+        .map(function(m){return dateFromFilename(m.name);})
+        .filter(Boolean).sort();
+      if(!dates.length) return;
+      var chosen=dates[0], cur=$("d-"+st.key).value;
+      if(chosen!==cur){
+        $("d-"+st.key).value=chosen;
+        corrections.push(st.label+"日期 "+(cur?stampDate(cur):"未填")+
+          " → "+stampDate(chosen));
+      }
+    });
+    if(corrections.length){
+      var notice="已依已儲存照片的檔名日期修正："+corrections.join("；")+
+        "。請確認後按「儲存紀錄」保存修正。";
+      $("formNotice").textContent=notice;
+      $("formNotice").classList.remove("hidden");
+      toast(notice,7000);
+    }
+  }
+  STAGES.forEach(function(st){renderThumbs(st);});
   var canEdit=record?perm("edit"):perm("create");
   $("saveBtn").classList.toggle("hidden",!canEdit);
   $("deleteBtn").classList.toggle("hidden",!(record&&perm("delete")));
@@ -742,15 +796,155 @@ function toJpegIfNeeded(file,dataUrl){
       : Promise.reject(new Error("照片格式不支援，請換一張照片"));
   });
 }
+function readFileArrayBuffer(file){
+  if(file.arrayBuffer) return file.arrayBuffer();
+  return new Promise(function(resolve,reject){
+    var fr=new FileReader();
+    fr.onload=function(){resolve(fr.result);};
+    fr.onerror=function(){reject(new Error("照片讀取失敗"));};
+    fr.readAsArrayBuffer(file);
+  });
+}
+function bytesToAscii(v,start,len){
+  var s="";
+  for(var i=0;i<len && start+i<v.byteLength;i++)
+    s+=String.fromCharCode(v.getUint8(start+i));
+  return s;
+}
+function parseExifDateText(s){
+  var m=String(s||"").match(/^(\d{4})[:\-](\d{2})[:\-](\d{2})/);
+  return m?validDateStr(m[1],m[2],m[3]):"";
+}
+function xmpDateFromText(text){
+  var m=String(text||"").match(
+    /(?:DateTimeOriginal|CreateDate|DateCreated)[^0-9]{0,12}(20\d{2})[-:]([01]\d)[-:]([0-3]\d)/);
+  return m?validDateStr(m[1],m[2],m[3]):"";
+}
+/* 解析 JPEG APP1 的 EXIF（DateTimeOriginal 優先，其次 CreateDate、
+   IFD0 DateTime）與 XMP 日期；非 JPEG 則掃描檔頭 XMP。
+   回傳 YYYY-MM-DD，找不到或日期不可信時回傳 ""。 */
+function photoDateFromBuffer(buf){
+  if(!buf || !buf.byteLength) return "";
+  try{
+    var v=new DataView(buf);
+    if(v.byteLength>=4 && v.getUint8(0)===0xFF && v.getUint8(1)===0xD8){
+      var offset=2;
+      while(offset+4<=v.byteLength){
+        if(v.getUint8(offset)!==0xFF) break;
+        var marker=v.getUint8(offset+1);
+        if(marker===0xDA || marker===0xD9) break;
+        var segLen=v.getUint16(offset+2);
+        if(segLen<2) break;
+        var segStart=offset+4, segEnd=Math.min(v.byteLength,offset+2+segLen);
+        if(marker===0xE1){
+          if(bytesToAscii(v,segStart,6)==="Exif\0\0"){
+            var exifDate=parseTiffDate(v,segStart+6);
+            if(exifDate) return exifDate;
+          }else{
+            var xmpDate=xmpDateFromText(bytesToAscii(v,segStart,segEnd-segStart));
+            if(xmpDate) return xmpDate;
+          }
+        }
+        offset=offset+2+segLen;
+      }
+      return "";
+    }
+    return xmpDateFromText(bytesToAscii(v,0,Math.min(v.byteLength,524288)));
+  }catch(e){ return ""; }
+}
+function parseTiffDate(v,tiff){
+  if(tiff+8>v.byteLength) return "";
+  var order=bytesToAscii(v,tiff,2);
+  var little=order==="II";
+  if(!little && order!=="MM") return "";
+  if(v.getUint16(tiff+2,little)!==42) return "";
+  function readIfd(relOffset){
+    var tags={}, exifOffset=0, base=tiff+relOffset;
+    if(relOffset<=0 || base+2>v.byteLength) return {tags:tags,exifOffset:0};
+    var count=v.getUint16(base,little);
+    for(var i=0;i<count;i++){
+      var e=base+2+i*12;
+      if(e+12>v.byteLength) break;
+      var tag=v.getUint16(e,little), type=v.getUint16(e+2,little),
+          num=v.getUint32(e+4,little);
+      if(tag===0x8769 && type===4 && num>=1)
+        exifOffset=v.getUint32(e+8,little);
+      if(type===2 && num>0 && num<64){
+        var pos=num<=4?e+8:tiff+v.getUint32(e+8,little);
+        if(pos>=0 && pos<v.byteLength)
+          tags[tag]=bytesToAscii(v,pos,Math.min(num-1,v.byteLength-pos));
+      }
+    }
+    return {tags:tags,exifOffset:exifOffset};
+  }
+  var ifd0=readIfd(v.getUint32(tiff+4,little));
+  var exif=ifd0.exifOffset?readIfd(ifd0.exifOffset):{tags:{}};
+  return parseExifDateText(exif.tags[0x9003]) ||
+         parseExifDateText(exif.tags[0x9004]) ||
+         parseExifDateText(ifd0.tags[0x0132]);
+}
+/* 檢查照片是否已有日期：EXIF／XMP → 檔名 → 檔案日期。
+   回傳 {date,source} 或 null（照片未含可信日期）。 */
+function detectPhotoDate(file,buf){
+  var fromExif=photoDateFromBuffer(buf);
+  if(fromExif) return {date:fromExif,source:"EXIF"};
+  var fromName=dateFromFilename(file&&file.name);
+  if(fromName) return {date:fromName,source:"檔名"};
+  if(file && file.lastModified){
+    var d=new Date(file.lastModified);
+    var fromFile=validDateStr(d.getFullYear(),d.getMonth()+1,d.getDate());
+    if(fromFile) return {date:fromFile,source:"檔案"};
+  }
+  return null;
+}
+var PHOTO_DATE_SOURCE_LABEL={EXIF:"照片 EXIF 日期",檔名:"檔名日期",檔案:"檔案日期"};
+/* 加入照片後：有照片日期就用它修正該階段的缺失改善日期。
+   多張（改善前）日期不同時採用最早日期，並在訊息中說明。 */
+function applyPhotoDateToStage(st,items){
+  var dated=items.filter(function(p){return p.photoDate;});
+  if(!dated.length){
+    toast("照片未含日期資訊，維持原「"+st.label+"日期」",4500);
+    return;
+  }
+  var sorted=dated.slice().sort(function(a,b){
+    return a.photoDate<b.photoDate?-1:a.photoDate>b.photoDate?1:0;});
+  var chosen=st.multi?sorted[0]:dated[0];
+  var distinct={};
+  dated.forEach(function(p){distinct[p.photoDate]=1;});
+  var distinctNote=Object.keys(distinct).length>1?
+    "（"+dated.length+" 張照片日期不同，採用最早日期）":"";
+  var cur=$("d-"+st.key).value;
+  var sourceLabel=PHOTO_DATE_SOURCE_LABEL[chosen.photoDateSource]||"照片日期";
+  if(chosen.photoDate!==cur){
+    $("d-"+st.key).value=chosen.photoDate;
+    toast("已依"+sourceLabel+"修正「"+st.label+"日期」："+
+      (cur?stampDate(cur):"未填")+" → "+stampDate(chosen.photoDate)+distinctNote,6500);
+  }else{
+    toast(sourceLabel+" "+stampDate(chosen.photoDate)+
+      " 與「"+st.label+"日期」相同"+distinctNote,4500);
+  }
+}
 function addPendingFiles(st,files){
   if(!files.length) return;
   Promise.all(files.map(function(f){
-    return readFileDataUrl(f).then(function(url){return toJpegIfNeeded(f,url);})
-      .then(function(url){return {name:f.name||(st.key+".jpg"),
-        type:(url.match(/^data:([^;]+);/)||[])[1]||f.type||"image/jpeg",dataUrl:url};});
+    return Promise.all([
+      readFileDataUrl(f),
+      readFileArrayBuffer(f).catch(function(){return null;})
+    ]).then(function(parts){
+      /* 先檢查原圖日期（縮圖轉檔後 EXIF 會消失），再轉檔上傳 */
+      var detected=detectPhotoDate(f,parts[1]);
+      return toJpegIfNeeded(f,parts[0]).then(function(url){
+        return {name:f.name||(st.key+".jpg"),
+          type:(url.match(/^data:([^;]+);/)||[])[1]||f.type||"image/jpeg",
+          dataUrl:url,
+          photoDate:detected?detected.date:"",
+          photoDateSource:detected?detected.source:""};
+      });
+    });
   })).then(function(items){
     if(st.multi) state.pending.before=state.pending.before.concat(items).slice(0,10);
     else state.pending[st.key]=items[0];
+    applyPhotoDateToStage(st,items);
     renderThumbs(st);
   }).catch(function(e){ $("formError").textContent=e.message; });
 }
@@ -819,7 +1013,10 @@ function renderThumbs(st){
   });
   var pend=st.multi?state.pending.before:(state.pending[st.key]?[state.pending[st.key]]:[]);
   pend.forEach(function(p,i){
-    html+=thumbHtml(p.dataUrl,stamp,"待上傳："+p.name,'data-del-pending="'+st.key+":"+i+'"');
+    var cap="待上傳："+p.name+(p.photoDate?
+      "｜照片日期 "+stampDate(p.photoDate)+"（"+p.photoDateSource+"）":
+      "｜未含日期資訊");
+    html+=thumbHtml(p.dataUrl,stamp,cap,'data-del-pending="'+st.key+":"+i+'"');
   });
   box.innerHTML=html||'<span class="who">尚未加入照片</span>';
   box.querySelectorAll("[data-del-existing]").forEach(function(b){
